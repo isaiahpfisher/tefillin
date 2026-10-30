@@ -53,8 +53,10 @@ final class RecitationRules
             $word = $alignment[$i];
 
             if ($word->target !== null) {
-                $diffs[] = $this->targetDiff($word->target, $word->spoken, $target, $spoken, $lenient);
+                $replacement = $word->spoken === null ? $this->loneInsertionAt($alignment, $i + 1) : null;
+                $diffs[] = $this->targetDiff($word->target, $word->spoken ?? $replacement, $target, $spoken, $lenient);
                 $position = $word->target + 1;
+                $i += $replacement === null ? 0 : 1;
 
                 continue;
             }
@@ -69,11 +71,7 @@ final class RecitationRules
             $run = array_column(array_slice($alignment, $i, $end - $i), 'spoken');
             $atEdge = $i === 0 || $end === $count;
             $next = $alignment[$end] ?? null;
-            $previous = $alignment[$i - 1] ?? null;
-
-            // Said in place of a dropped word, it's a substitution, not a correction.
-            $replacesMissing = $previous?->target !== null && $previous->spoken === null;
-            $correctsNext = ! $replacesMissing && $next?->spoken !== null && $next->target !== null
+            $correctsNext = $next?->spoken !== null && $next->target !== null
                 && $target[$next->target]->key === $spoken[$next->spoken]->key;
 
             array_push($diffs, ...$this->runDiffs($run, $position, $atEdge, $correctsNext, $target, $spoken, $lenient, $book));
@@ -81,6 +79,20 @@ final class RecitationRules
         }
 
         return $diffs;
+    }
+
+    /**
+     * One word said right after a dropped word was said in its place, which
+     * is a single substitution rather than a miss and an insertion.
+     *
+     * @param  list<AlignedWord>  $alignment
+     */
+    private function loneInsertionAt(array $alignment, int $index): ?int
+    {
+        $word = $alignment[$index] ?? null;
+        $after = $alignment[$index + 1] ?? null;
+
+        return $word?->target === null && ($after === null || $after->target !== null) ? $word?->spoken : null;
     }
 
     /**

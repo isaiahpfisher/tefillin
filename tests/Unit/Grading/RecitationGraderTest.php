@@ -68,6 +68,17 @@ test('restarts are forgiven at every strictness', function (Strictness $strictne
     'a stutter' => [JOHN, 'for god god so loved the world'],
 ]);
 
+test('a restart followed by stopping early is repeats and missing words, not substitutions', function (Strictness $strictness) {
+    $result = grade(JOHN, 'for god for god so', $strictness);
+
+    expect($result->withStatus(WordStatus::Substituted))->toBe([])
+        ->and(array_column($result->withStatus(WordStatus::Inserted), 'forgiveness'))->toBe([Forgiveness::Restart, Forgiveness::Restart]);
+})->with([Strictness::Verbatim, Strictness::Standard]);
+
+test('repeating an earlier word in place of the right one is still one error', function () {
+    expect(grade('he loved them', 'he he them')->errors)->toBe(1);
+});
+
 test('a wrong word then corrected is an error only in Verbatim', function (Strictness $strictness, int $errors) {
     $result = grade('and have everlasting life', 'and have eternal everlasting life', $strictness);
 

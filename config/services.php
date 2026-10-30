@@ -52,6 +52,9 @@ return [
         'key' => env('ESV_API_KEY'),
         'base_url' => env('ESV_BASE_URL', 'https://api.esv.org/v3'),
         'timeout' => (int) env('ESV_TIMEOUT', 10),
+
+        // Holds ESV text for the length of a recitation (§4.3). Never "database".
+        'cache_store' => env('ESV_CACHE_STORE', 'file'),
     ],
 
     'slack' => [

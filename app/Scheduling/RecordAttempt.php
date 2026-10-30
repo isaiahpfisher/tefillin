@@ -61,8 +61,6 @@ class RecordAttempt
 
     private function save(Unit|Passage $item, GradedRecitation $result, GradingSettings $settings, string $targetText, ?string $transcript, ?Attempt $parent, ?CarbonInterface $at): Attempt
     {
-        $storeText = $item->translation?->isEsv() !== true;
-
         return $item->attempts()->create([
             'user_id' => $item->user_id,
             'parent_attempt_id' => $parent?->id,
@@ -74,8 +72,9 @@ class RecordAttempt
             'errors' => $result->errors,
             'target_words' => $result->targetWords,
             'transcript' => $transcript,
-            'target_text' => $storeText ? $targetText : null,
-            'word_diffs' => array_map(fn (WordDiff $diff) => $this->diffToArray($diff, $storeText), $result->diffs),
+            // The word diffs hold what's needed to show an ESV attempt (§4.3).
+            'target_text' => $item->translation?->isEsv() === true ? null : $targetText,
+            'word_diffs' => array_map($this->diffToArray(...), $result->diffs),
             'practiced_on' => PracticeDay::containing($at ?? now(), $item->user->timezone)->date,
         ]);
     }
@@ -83,12 +82,12 @@ class RecordAttempt
     /**
      * @return array<string, mixed>
      */
-    private function diffToArray(WordDiff $diff, bool $storeText): array
+    private function diffToArray(WordDiff $diff): array
     {
         return [
             'status' => $diff->status->value,
             'target_index' => $diff->targetIndex,
-            'target' => $storeText ? $diff->target : null,
+            'target' => $diff->target,
             'spoken' => $diff->spoken,
             'counts' => $diff->counts,
             'forgiveness' => $diff->forgiveness?->value,

@@ -151,7 +151,7 @@ test('a passage run grades and reschedules the passage and every unit', function
         ->and($units[1]->fresh()->reviewState->interval_days)->toBe(1);
 });
 
-test('ESV attempts store no ESV text', function () {
+test('ESV attempts keep the transcript and word diff but no separate target text', function () {
     $esv = Translation::esv();
     $unit = Unit::factory()->scripture(Book::John, 11, 35, $esv)->for($this->user)->create();
     $target = 'Jesus wept.';
@@ -160,9 +160,9 @@ test('ESV attempts store no ESV text', function () {
     $attempt = app(RecordAttempt::class)->forUnit($unit, $result, $this->settings, $target, 'jesus')->fresh();
 
     expect($attempt->target_text)->toBeNull()
-        ->and(array_column($attempt->word_diffs, 'target'))->toBe([null, null])
-        ->and(array_column($attempt->word_diffs, 'target_index'))->toBe([0, 1])
-        ->and(json_encode($attempt->word_diffs))->not->toContain('wept');
+        ->and($attempt->transcript)->toBe('jesus')
+        ->and(array_column($attempt->word_diffs, 'target'))->toBe(['Jesus', 'wept.'])
+        ->and(array_column($attempt->word_diffs, 'status'))->toBe([WordStatus::Correct->value, WordStatus::Missing->value]);
 });
 
 test('a failed save leaves neither an attempt nor a schedule change', function () {

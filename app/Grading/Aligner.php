@@ -12,6 +12,9 @@ use App\Enums\Strictness;
  * grader spot units recited out of order. Ties prefer the insertion, placing
  * repeated words after their first occurrence so restarts are easy to detect.
  *
+ * Saying a word again soon after its place in the target is cheap, so a restart
+ * reads as repeated words rather than substitutions for text not yet reached.
+ *
  * Back-pointers are one string per row: a full chapter is millions of cells.
  */
 final class Aligner
@@ -25,6 +28,11 @@ final class Aligner
     private const SUBSTITUTE = 15;
 
     private const FUNCTION_WORD = 1;
+
+    private const REPEAT = 3;
+
+    /** How many target words back a repeated word can be. */
+    private const REPEAT_WINDOW = 40;
 
     public static function isFunctionWord(Token $token): bool
     {
@@ -52,19 +60,28 @@ final class Aligner
         }
 
         $back = [str_repeat('I', $m + 1)];
+        $spokenKeys = array_column($spoken, 'key');
+        $lastSeen = [];
 
         for ($i = 1; $i <= $n; $i++) {
             $missCost = $free[$i - 1] ? self::FUNCTION_WORD : self::MISS;
             $key = $target[$i - 1]->key;
+            $lastSeen[$key] = $i;
             $current = [$previous[0] + $missCost];
             $row = str_repeat('I', $m + 1);
             $row[0] = 'D';
 
             for ($j = 1; $j <= $m; $j++) {
-                $best = $current[$j - 1] + ($freeSpoken[$j - 1] ? self::FUNCTION_WORD : self::INSERT);
+                $spokenKey = $spokenKeys[$j - 1];
+
+                $best = $current[$j - 1] + match (true) {
+                    $freeSpoken[$j - 1] => self::FUNCTION_WORD,
+                    isset($lastSeen[$spokenKey]) && $i - $lastSeen[$spokenKey] < self::REPEAT_WINDOW => self::REPEAT,
+                    default => self::INSERT,
+                };
 
                 $diagonal = $previous[$j - 1] + match (true) {
-                    $key === $spoken[$j - 1]->key => 0,
+                    $key === $spokenKey => 0,
                     $free[$i - 1] && $freeSpoken[$j - 1] => self::FUNCTION_WORD,
                     default => self::SUBSTITUTE,
                 };

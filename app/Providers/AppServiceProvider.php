@@ -13,9 +13,12 @@ use App\Services\Transcription\FakeTranscriber;
 use App\Services\Transcription\Transcriber;
 use App\Services\Transcription\WhisperTranscriber;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use InvalidArgumentException;
@@ -37,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->configureRateLimiting();
 
         Relation::enforceMorphMap([
             'user' => User::class,
@@ -44,6 +48,16 @@ class AppServiceProvider extends ServiceProvider
             'passage' => Passage::class,
             'document' => Document::class,
         ]);
+    }
+
+    /**
+     * Protect our transcription key from abuse, per user (§5.9). Live requests
+     * arrive about every two seconds, so this allows double that.
+     */
+    protected function configureRateLimiting(): void
+    {
+        RateLimiter::for('recitation-live', fn (Request $request) => Limit::perMinute(60)->by((string) $request->user()?->id));
+        RateLimiter::for('recitation', fn (Request $request) => Limit::perMinute(30)->by((string) $request->user()?->id));
     }
 
     /**

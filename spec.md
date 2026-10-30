@@ -1,6 +1,6 @@
 # Tefillin — Product Specification
 
-_Draft v1.3 · October 26, 2026_
+_Draft v1.4 · October 30, 2026_
 
 ## 1. Overview
 
@@ -101,13 +101,13 @@ Principles:
 
 ### 4.3 ESV handling
 
-- ESV text is **fetched from the ESV API by the server when needed and never stored** in the database. Our ESV API key is held server-side.
+- ESV text is **fetched from the ESV API by the server when needed**, and the library never stores it. Our ESV API key is held server-side. The one exception is attempt history: each ESV attempt keeps the user's transcript and the word-level comparison, including the target words, so the diff can be shown later (§8.1).
 - Fetched text may be held in memory for the duration of a single request or recitation, then discarded.
 - Per Crossway's terms, a single request may not exceed **500 verses or half a book**, whichever is less. Because sessions are capped at one chapter (§6.1), this is rarely hit, but the app must block creation of any ESV passage that would exceed the limit.
 - Every screen displaying ESV text must show the **ESV copyright notice** and a **link to www.esv.org** (e.g., as a footer), and identify the text as ESV.
 - Use must remain non-commercial.
 
-> Note: Crossway's terms also state users may not copy or download more than 500 ESV verses or more than half of any book. The fetch-on-demand approach is intended to stay within these terms; re-verify against current terms before release.
+> Note: Attempt history stores the words of each ESV attempt, which goes beyond fetch-on-demand; confirm this is permitted when re-verifying the terms. Crossway's terms also state users may not copy or download more than 500 ESV verses or more than half of any book. The fetch-on-demand approach is intended to stay within these terms; re-verify against current terms before release.
 
 ### 4.4 Adding scripture
 
@@ -339,7 +339,7 @@ Configurable: **on** or **off**.
 - Accuracy score and grade
 - Final transcript
 - Word-level comparison (missed, substituted, inserted, hinted)
-- The target text as graded (relevant after custom-text edits)
+- The target text as graded (relevant after custom-text edits). ESV attempts don't store a separate copy; their word-level comparison has what's needed to show the diff (§4.3).
 
 **Audio is not stored.**
 
@@ -378,9 +378,9 @@ Configurable: **on** or **off**.
 
 - All user data (library, collections, custom texts, schedules, attempt history, settings) lives in the server database, scoped to the account.
 - Data is available on any device the user signs in from. Practicing on two devices is safe because grading and scheduling happen on the server.
-- ESV text is never written to the database (§4.3). Units reference ESV verses by translation + reference only.
+- ESV text is not stored in the library (§4.3). Units reference ESV verses by translation + reference only. Attempt history keeps the transcript and word-level comparison.
 - Public-domain translation text is shared reference data, seeded once and used by all users.
-- **Export / import:** users can export their full library and history as a single JSON file and import it into an account. ESV units export as references only, without text.
+- **Export / import:** users can export their full library and history as a single JSON file and import it into an account. ESV units export as references only, without text. Attempt history exports with its transcripts and word-level comparisons.
 
 ### 9.3 Day boundary
 
@@ -420,7 +420,7 @@ Configurable: **on** or **off**.
 | 12  | Live display            | Judgment only; never reveals target                                                                                           |
 | 13  | Session control         | Start key; auto-end with manual fallback; stall prompt; hints count as missed                                                 |
 | 14  | Translations            | One translation per unit; separate histories                                                                                  |
-| 15  | ESV                     | Fetched server-side via API with our key; never stored                                                                        |
+| 15  | ESV                     | Fetched server-side via API with our key; not stored in the library; attempts keep transcript and word diff                   |
 | 15a | Session size            | Max one chapter per session                                                                                                   |
 | 16  | History                 | Per-attempt record, no audio; trouble words                                                                                   |
 | 17  | Library                 | Reference-string + browse adding; collections; strictest-wins in due queue                                                    |

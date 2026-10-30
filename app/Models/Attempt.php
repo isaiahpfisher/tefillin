@@ -14,9 +14,8 @@ use Illuminate\Support\Carbon;
 /**
  * One graded recitation (§8.1). Audio is never stored.
  *
- * For ESV attempts `target_text` is null and the word diffs hold target
- * positions rather than words, since ESV text is never stored (§4.3). The
- * words are re-fetched when an attempt is viewed.
+ * ESV attempts have a null `target_text`: their word diffs, which include the
+ * target words, are all that's kept and are enough to show the diff (§4.3).
  *
  * @property int $id
  * @property int $user_id
