@@ -13,7 +13,7 @@ type PageProps = {
     auth: Auth;
 };
 
-export default function Profile() {
+export default function Profile({ timezones }: { timezones: string[] }) {
     const { auth } = usePage<PageProps>().props;
 
     return (
@@ -26,7 +26,7 @@ export default function Profile() {
                 <Heading
                     variant="small"
                     title="Profile"
-                    description="Update your name and email address"
+                    description="Update your name, email address, and time zone"
                 />
 
                 <Form
@@ -74,6 +74,33 @@ export default function Profile() {
                                 <InputError
                                     className="mt-2"
                                     message={errors.email}
+                                />
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="timezone">Time zone</Label>
+
+                                <select
+                                    id="timezone"
+                                    name="timezone"
+                                    defaultValue={auth.user.timezone}
+                                    className="mt-1 flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+                                >
+                                    {timezones.map((timezone) => (
+                                        <option key={timezone} value={timezone}>
+                                            {timezone.replaceAll('_', ' ')}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                <p className="text-sm text-muted-foreground">
+                                    Your practice day starts at 4:00 AM in this
+                                    time zone.
+                                </p>
+
+                                <InputError
+                                    className="mt-2"
+                                    message={errors.timezone}
                                 />
                             </div>
 

@@ -1,6 +1,6 @@
 # Tefillin — Product Specification
 
-_Draft v1.2 · October 26, 2026_
+_Draft v1.3 · October 26, 2026_
 
 ## 1. Overview
 
@@ -369,8 +369,8 @@ Configurable: **on** or **off**.
 
 ### 9.1 Accounts
 
-- Email and password sign-in, with email verification and password reset (Laravel's standard auth).
-- **Registration is invite-only by default**, controlled by a server config flag. Because we pay for transcription, open sign-up should be a deliberate decision.
+- Email and password sign-in, with password reset (Laravel's standard auth). **No email verification**: a new account can practice immediately.
+- **Registration is open.** Anyone can create an account; no invite is required. Transcription cost is bounded per account by the daily quota and rate limiting (§5.9); see §12 for the remaining exposure.
 - Each account stores the user's **time zone**, detected from the browser on sign-up and editable in settings.
 - Users can delete their account, which deletes all their data.
 
@@ -424,7 +424,7 @@ Configurable: **on** or **off**.
 | 15a | Session size            | Max one chapter per session                                                                                                   |
 | 16  | History                 | Per-attempt record, no audio; trouble words                                                                                   |
 | 17  | Library                 | Reference-string + browse adding; collections; strictest-wins in due queue                                                    |
-| 18  | Accounts & storage      | Email/password accounts, invite-only by default; server database; works across devices; JSON export/import                    |
+| 18  | Accounts & storage      | Email/password accounts, open registration, no email verification; server database; works across devices; JSON export/import  |
 | 19  | Custom text input       | Paste / .txt / .md; edits keep schedule with optional reset                                                                   |
 | 20  | Reference recitation    | Not recited; aligner ignores it if spoken; reference-recall mode is future work                                               |
 | 21  | Standard function words | Fixed list: a, an, the, and, but, or, so, of, that                                                                            |
@@ -441,26 +441,27 @@ Configurable: **on** or **off**.
 - **Whisper biasing.** If Whisper is given a prompt for accuracy, it must contain only vocabulary (proper nouns, archaic words), **never the target passage**, or it may "hear" correct text the user didn't say.
 - **Live transcription lag.** The API is request/response, not streaming; live feedback will lag ~2–3 seconds behind speech, and words may revise between updates.
 - **Privacy.** Recitation audio passes through our server to a third-party provider. Neither we nor the app store it, and the sign-up flow and privacy page should say so plainly.
-- **API cost (ours).** Interim live requests resend overlapping audio, so cost scales with recitation length and update frequency. Mitigated by the 2-second interval, the one-chapter session cap, per-user daily quotas, rate limiting, invite-only registration, and the option to turn live feedback off.
+- **API cost (ours).** Interim live requests resend overlapping audio, so cost scales with recitation length and update frequency. Mitigated by the 2-second interval, the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off.
+- **Open registration.** Anyone can sign up, and without email verification one person can create many accounts, each with its own daily quota. Per-user quotas therefore don't cap total spend. Mitigation: monitor aggregate usage; if abuse appears, add a global daily transcription cap or reintroduce invites or email verification.
 - **Key abuse.** Our Whisper and ESV keys are exposed to anyone who can reach the transcription endpoint. Mitigated by authentication, rate limiting, and quotas.
 - **Browser audio differences.** MediaRecorder output formats differ by browser (notably Safari). The server must accept each format Whisper supports or transcode before sending.
 - **ESV availability.** ESV practice depends on Crossway's API and terms remaining as-is.
 
 ## 13. Resolved questions
 
-| Question                      | Resolution                                                                       | See        |
-| ----------------------------- | -------------------------------------------------------------------------------- | ---------- |
-| Whisper: local or API?        | Hosted API, proxied through our server with our key                              | §5.9       |
-| Reciting the reference aloud? | No; reference is shown, not recited; ignored by the aligner if spoken            | §6.2       |
-| Standard-mode function words? | Fixed list: a, an, the, and, but, or, so, of, that                               | §5.3       |
-| Homophone list?               | Server-maintained: CMU-dictionary-generated + curated biblical additions         | §5.2       |
-| Timing values?                | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                 | §6.4       |
-| Streak definition?            | One graded recitation per day; day rolls over at 4:00 AM in the user's time zone | §8.2, §9.3 |
-| Meaning mode?                 | Deferred to a later release                                                      | §14        |
+| Question                       | Resolution                                                                       | See        |
+| ------------------------------ | -------------------------------------------------------------------------------- | ---------- |
+| Whisper: local or API?         | Hosted API, proxied through our server with our key                              | §5.9       |
+| Reciting the reference aloud?  | No; reference is shown, not recited; ignored by the aligner if spoken            | §6.2       |
+| Standard-mode function words?  | Fixed list: a, an, the, and, but, or, so, of, that                               | §5.3       |
+| Homophone list?                | Server-maintained: CMU-dictionary-generated + curated biblical additions         | §5.2       |
+| Timing values?                 | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                 | §6.4       |
+| Streak definition?             | One graded recitation per day; day rolls over at 4:00 AM in the user's time zone | §8.2, §9.3 |
+| Meaning mode?                  | Deferred to a later release                                                      | §14        |
+| Invites or email verification? | Neither; registration is open and accounts are usable immediately                | §9.1, §12  |
 
 ## 14. Future work
 
 - **Meaning mode.** Semantic grading where paraphrase passes. Likely approach: split the unit into clauses, have a language model judge whether each recited clause preserves the meaning of its target, and grade by the share of clauses passed. Requires its own tuning set and consistency testing before release.
 - **Reference recall.** A reverse mode: the text is shown (or partially shown) and the user names the reference.
 - **Native mobile apps**, if mobile-browser recitation proves limiting.
-- **Open registration**, once costs and quotas are understood.

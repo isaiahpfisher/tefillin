@@ -2,11 +2,24 @@
 
 namespace App\Providers;
 
+use App\Models\Document;
+use App\Models\Passage;
+use App\Models\Unit;
+use App\Models\User;
+use App\Services\Esv\EsvClient;
+use App\Services\Esv\FakeEsvClient;
+use App\Services\Esv\HttpEsvClient;
+use App\Services\Transcription\FakeTranscriber;
+use App\Services\Transcription\Transcriber;
+use App\Services\Transcription\WhisperTranscriber;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use InvalidArgumentException;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -15,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->registerExternalServices();
     }
 
     /**
@@ -24,6 +37,69 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        Relation::enforceMorphMap([
+            'user' => User::class,
+            'unit' => Unit::class,
+            'passage' => Passage::class,
+            'document' => Document::class,
+        ]);
+    }
+
+    /**
+     * Bind the speech and scripture APIs to the driver chosen in config.
+     *
+     * Fakes are singletons so tests can queue responses on the same instance
+     * the app resolves.
+     */
+    protected function registerExternalServices(): void
+    {
+        $this->app->singleton(Transcriber::class, fn (): Transcriber => match (config('services.whisper.driver')) {
+            'openai' => new WhisperTranscriber(
+                $this->requireKey('whisper'),
+                config()->string('services.whisper.base_url'),
+                config()->string('services.whisper.model'),
+                config()->integer('services.whisper.timeout'),
+            ),
+            'fake' => $this->guardFake('whisper', new FakeTranscriber),
+            default => throw new InvalidArgumentException('Unsupported Whisper driver ['.config('services.whisper.driver').'].'),
+        });
+
+        $this->app->singleton(EsvClient::class, fn (): EsvClient => match (config('services.esv.driver')) {
+            'api' => new HttpEsvClient(
+                $this->requireKey('esv'),
+                config()->string('services.esv.base_url'),
+                config()->integer('services.esv.timeout'),
+            ),
+            'fake' => $this->guardFake('esv', new FakeEsvClient),
+            default => throw new InvalidArgumentException('Unsupported ESV driver ['.config('services.esv.driver').'].'),
+        });
+    }
+
+    protected function requireKey(string $service): string
+    {
+        $key = config("services.{$service}.key");
+
+        if (! is_string($key) || $key === '') {
+            throw new RuntimeException("services.{$service}.key must be set to use the real {$service} driver.");
+        }
+
+        return $key;
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param  T  $fake
+     * @return T
+     */
+    protected function guardFake(string $service, object $fake): object
+    {
+        if (app()->isProduction()) {
+            throw new RuntimeException("The fake {$service} driver cannot be used in production. Set its API key.");
+        }
+
+        return $fake;
     }
 
     /**

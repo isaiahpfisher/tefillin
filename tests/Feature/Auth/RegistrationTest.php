@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Fortify\Features;
 
-uses(\Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::registration());
@@ -24,4 +26,39 @@ test('new users can register', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('registration stores the time zone detected by the browser', function () {
+    $this->post(route('register.store'), [
+        'name' => 'Test User',
+        'email' => 'test@example.com',
+        'timezone' => 'America/Chicago',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ]);
+
+    expect(User::sole()->timezone)->toBe('America/Chicago');
+});
+
+test('registration falls back to UTC when the detected time zone is missing or unknown', function (?string $timezone) {
+    $this->post(route('register.store'), [
+        'name' => 'Test User',
+        'email' => 'test@example.com',
+        'timezone' => $timezone,
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ]);
+
+    expect(User::sole()->timezone)->toBe('UTC');
+})->with(['missing' => null, 'unknown' => 'Etc/Unknown']);
+
+test('new users can use the app immediately, without verifying their email', function () {
+    $this->post(route('register.store'), [
+        'name' => 'Test User',
+        'email' => 'test@example.com',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ]);
+
+    $this->get(route('dashboard'))->assertOk();
 });

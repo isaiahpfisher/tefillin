@@ -27,7 +27,23 @@ class CreateNewUser implements CreatesNewUsers
         return User::create([
             'name' => $input['name'],
             'email' => $input['email'],
+            'timezone' => $this->detectedTimezone($input['timezone'] ?? null),
             'password' => $input['password'],
         ]);
+    }
+
+    /**
+     * The time zone is detected by the browser and sent in a hidden field,
+     * so an unrecognized value falls back to UTC rather than blocking
+     * sign-up. The user can correct it in settings.
+     */
+    private function detectedTimezone(?string $timezone): string
+    {
+        $valid = $timezone !== null && Validator::make(
+            ['timezone' => $timezone],
+            ['timezone' => $this->timezoneRules()],
+        )->passes();
+
+        return $valid ? $timezone : 'UTC';
     }
 }

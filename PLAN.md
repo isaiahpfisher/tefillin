@@ -1,0 +1,107 @@
+# Tefillin — Build Plan
+
+Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk is small and ends with a **Verify** step. Tick boxes as chunks land.
+
+**API keys:** we don't have Whisper or ESV keys yet. Every external call goes through an interface with a **fake driver** (the default when no key is set) and a **real HTTP driver** tested with `Http::fake()`. Adding a key to `.env` switches to the real driver with no code changes. Resolving a fake driver in production throws, so production can't quietly grade against fake transcripts.
+
+---
+
+## Phase 0 — Baseline
+
+- [x] **0.1 App key.** Generate `APP_KEY` in local `.env` (it was empty, so every request 500'd).
+- [x] **0.2 Test isolation.** Force phpunit.xml env values so variables exported in the shell (`APP_ENV=local`, `SESSION_DRIVER`, …) can't override the test environment.
+      _Verify:_ `php artisan test` passes in a normal shell.
+- [x] **0.3 Lint clean.** Run Pint on the starter-kit tests; give `composer types:check` a 1G phpstan memory limit.
+      _Verify:_ `composer lint:check` and `vendor/bin/phpstan analyse` pass.
+- [x] **0.4 Rename.** `APP_NAME=Tefillin` in `.env.example`.
+
+## Phase 1 — External services behind interfaces (no keys needed)
+
+- [x] **1.1 Config.** `config/services.php` gets `whisper` (driver, key, base URL, model) and `esv` (driver, key, base URL). Driver defaults to `fake` when the key is empty. `.env.example` documents the vars.
+      _Verify:_ `php artisan config:show services.whisper` shows `driver => fake`.
+- [x] **1.2 Transcriber contract + fake.** `App\Services\Transcription\Transcriber::transcribe(path, vocabulary): Transcript`. `FakeTranscriber` returns queued responses (tests) or a fixed default (dev) and can simulate failure.
+      _Verify:_ unit tests for the fake.
+- [x] **1.3 Whisper HTTP driver.** `WhisperTranscriber` posts multipart to an OpenAI-compatible `/audio/transcriptions` (`verbose_json` for duration). Vocabulary goes in the `prompt` param. It never sends passage text (§12). Errors throw `TranscriptionFailed`.
+      _Verify:_ `Http::fake` tests cover the request shape, auth header, duration parsing, and failure.
+- [x] **1.4 ESV contract + fake.** `App\Services\Esv\EsvClient::verses(book, chapter, from, to): array<int, string>`. The fake returns deterministic placeholder words per verse.
+      _Verify:_ unit tests.
+- [x] **1.5 ESV HTTP driver.** `HttpEsvClient` calls `api.esv.org/v3/passage/text` with `Token` auth, strips headings/footnotes, and splits on `[n]` verse markers. Never persisted.
+      _Verify:_ `Http::fake` tests for parsing, the auth header, and failure.
+- [x] **1.6 Container bindings + prod guard.** Bind both contracts by driver in `AppServiceProvider`. Resolving a fake in production throws.
+      _Verify:_ feature tests resolve the right class per config, and the guard throws in production.
+- [x] **1.7 Dev visibility.** Share `fakeServices` as an Inertia prop and show a small "Fake transcription / Fake ESV" badge in the sidebar so it's obvious in the browser.
+      _Verify:_ feature test asserts the prop. Badge visible in `composer dev`.
+
+## Phase 2 — Accounts (§9.1, §9.3)
+
+- [x] **2.1 Time zone.** `users.timezone` column. Register form sends the browser's `Intl` zone. Editable in profile settings.
+      _Verify:_ registration + profile tests.
+- [x] **2.2 Day boundary.** `User::today()` / a `PracticeDay` helper that rolls over at 4:00 AM local time.
+      _Verify:_ unit tests around 3:59/4:00 and across DST.
+- [x] **2.3 Open registration** (spec v1.3). Remove the invite system (table, model, `invite:create`, register field, config flag). Anyone can sign up.
+      _Verify:_ registration test passes with no invite. No `invite` references remain.
+- [x] **2.4 No email verification** (spec v1.3). Remove the Fortify feature, `MustVerifyEmail`, the verify-email page, the profile resend link, and the `verified` route middleware.
+      _Verify:_ a freshly registered user reaches the dashboard immediately. No `verif` references remain in app code.
+
+## Phase 3 — Reference data and library schema (§2, §4)
+
+- [x] **3.1 Books.** `App\Bible\Book` enum: 66 books, labels, abbreviations, and per-chapter verse counts (generated from the KJV dataset; standard English versification).
+      _Verify:_ unit tests: 66 books, 1,189 chapters, 31,102 verses; `Rom`→Romans, `1 Cor`/`I Cor`/`First Corinthians`, `Ps`→Psalms; spot-check chapter lengths.
+- [x] **3.2 Reference parser.** Parse `Rom 8:28–39; Ps 23; John 1:1–14; Rom 7:24–8:2` into per-chapter verse ranges (§4.4). Handles whole books, chapter ranges, cross-chapter ranges, and single-chapter books (`Jude 3`).
+      _Verify:_ unit tests for each §4.4 row, plus clear errors for bad input.
+- [x] **3.3 Translations + verses.** `translations` (code, name, source = local|esv) and `verses` (local text only). `bible:import` command. Seeder adds ESV plus the full KJV from `database/data/kjv.json.gz`.
+      _Verify:_ import test with a tiny fixture. `migrate:fresh --seed` gives 31,102 KJV verses.
+- [x] **3.4 Units, passages, documents.** Migrations, models, and factories for `units`, `passages`, `passage_unit`, `documents`, `sections`. All user-scoped and deleted with the account.
+      _Verify:_ relationship tests, plus account deletion cascades.
+- [x] **3.5 Collections + grading settings.** `collections` (strictness, threshold), polymorphic `collection_items`, and user default strictness/threshold. A resolver applies the collection's settings when practicing from it, or the strictest among the item's collections in the due queue (§4.6).
+      _Verify:_ resolver tests: direct, via passage, via document, none (user default), strictest wins.
+- [x] **3.6 Text resolver.** Batch-resolve unit text from `verses`, from `EsvClient` (in memory only), or from custom recitation text.
+      _Verify:_ tests with the fake ESV, asserting nothing ESV-derived is written to the DB.
+- [x] **3.7 ESV limit guard.** Block ESV passages over 500 verses or half the book, whichever is less (§4.3).
+      _Verify:_ unit tests, including short books (e.g. a whole-chapter Jude passage is blocked).
+- [x] **3.8 Add scripture action.** Parsed references become units and passages per the §4.4 table. Reuses existing units and passages. Enforces the ESV guard.
+      _Verify:_ feature tests per §4.4 row, idempotent re-add, ESV over-limit rejected.
+
+## Phase 4 — Grading engine (§5, pure PHP)
+
+- [x] **4.1 Normalizer.** Case, punctuation, number words↔digits (including "an hundred and forty"), homophone canonicalization (curated seed list in `resources/data/homophones.php`).
+- [x] **4.2 Aligner.** Word-level alignment → correct / missing / substituted / inserted.
+- [x] **4.3 Restarts and self-corrections** (§5.4), plus spoken references (§6.2).
+- [x] **4.4 Strictness.** Verbatim vs Standard function words and contractions (§5.3).
+- [x] **4.5 Scoring.** Accuracy formula plus grade bands relative to threshold (§5.6–5.7), with exact integer band edges.
+- [x] **4.6 Passage grading.** Skipped units and out-of-order units (§5.8). An out-of-order unit's words all count against the passage.
+      _Verify (all):_ table-driven unit tests built from the spec's examples.
+
+## Phase 5 — Scheduling (§3)
+
+- [x] **5.1 FSRS.** FSRS-6 ported from py-fsrs, with no learning steps or fuzz.
+      _Verify:_ against published FSRS test vectors.
+- [x] **5.2 Review state.** Polymorphic `review_states` (unit | passage). First recitation sets the initial interval.
+- [x] **5.3 Attempts.** `attempts` table with all §8.1 fields, including the target-as-graded and word diff.
+
+## Phase 6 — Recitation API (§5.9, §6)
+
+- [ ] **6.1 Start session.** Returns the prompt only, never the target text (§1.4).
+- [ ] **6.2 Hint endpoint.** One word at a time, and it records the hint.
+- [ ] **6.3 Live endpoint.** Audio → judgments only. Rate-limited. Doesn't count toward quota.
+- [ ] **6.4 Finish endpoint.** Full audio → grade, schedule, attempt. A transcription failure leaves the schedule untouched.
+- [ ] **6.5 Usage quota.** Daily seconds per user (default 60 min, 4 AM rollover). Start is blocked when exhausted.
+      _Verify (all):_ feature tests with `FakeTranscriber` scripted transcripts.
+
+## Phase 7 — Frontend (§6–8, §10)
+
+- [ ] 7.1 Library tree + add-by-reference
+- [ ] 7.2 Custom text import with auto-split editor
+- [ ] 7.3 Recitation screen (MediaRecorder, live judgments, hint key, auto-end/stall)
+- [ ] 7.4 Results screen
+- [ ] 7.5 Home: due today, grouped into runs
+- [ ] 7.6 History and progress views
+- [ ] 7.7 Settings (strictness, threshold, live feedback, timings, usage today)
+- [ ] 7.8 ESV copyright footer on every ESV screen
+
+## Later
+
+- Short ESV books: Jude, Philemon, Obadiah, 2–3 John, and Haggai 2 exceed the per-passage limit. Left as-is for now (could suggest splitting them).
+- ESV fetch batching: `UnitText` requests lowest-to-highest verse in a chapter, which can exceed the per-request limit (e.g. Jude 1 and 25 together). Fetch contiguous groups within the limit.
+- Tune self-correction detection and homophones against the test set (§5.2). A single extra word before a correct word is currently treated as a self-correction.
+- JSON export/import (§9.2), more public-domain imports (WEB, BSB), per-translation versification (e.g. ESV has 3 John 1:15 and Rev 12:18; ESV omits some verses like Matt 17:21), homophone generation from CMU dict, a tuning test set, swapping in real keys.

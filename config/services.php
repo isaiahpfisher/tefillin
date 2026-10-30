@@ -28,6 +28,32 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Speech Recognition & Scripture APIs
+    |--------------------------------------------------------------------------
+    |
+    | Both services fall back to a "fake" driver when no key is configured,
+    | so the app runs end to end in development without credentials. The
+    | fake drivers refuse to resolve in production.
+    |
+    */
+
+    'whisper' => [
+        'driver' => env('WHISPER_DRIVER', env('WHISPER_API_KEY') ? 'openai' : 'fake'),
+        'key' => env('WHISPER_API_KEY'),
+        'base_url' => env('WHISPER_BASE_URL', 'https://api.openai.com/v1'),
+        'model' => env('WHISPER_MODEL', 'whisper-1'),
+        'timeout' => (int) env('WHISPER_TIMEOUT', 30),
+    ],
+
+    'esv' => [
+        'driver' => env('ESV_DRIVER', env('ESV_API_KEY') ? 'api' : 'fake'),
+        'key' => env('ESV_API_KEY'),
+        'base_url' => env('ESV_BASE_URL', 'https://api.esv.org/v3'),
+        'timeout' => (int) env('ESV_TIMEOUT', 10),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
