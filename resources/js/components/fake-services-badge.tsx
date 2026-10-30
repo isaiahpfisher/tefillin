@@ -22,7 +22,7 @@ export function FakeServicesBadge() {
                 <Badge
                     key={service}
                     variant="outline"
-                    className="text-amber-700 dark:text-amber-400"
+                    className="text-grade-hard"
                 >
                     <FlaskConical />
                     {labels[service]}

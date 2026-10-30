@@ -13,9 +13,16 @@
         'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
         'Noto Color Emoji';
 
+    --font-display: 'Young Serif', ui-serif, Georgia, serif;
+    --font-scripture: 'Literata', ui-serif, Georgia, serif;
+    --font-reference: 'Courier Prime', ui-monospace, Menlo, monospace;
+    --font-pencil: 'Kalam', 'Comic Sans MS', cursive;
+
+    --radius-2xl: var(--radius);
+    --radius-xl: var(--radius);
     --radius-lg: var(--radius);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: var(--radius);
+    --radius-sm: calc(var(--radius) - 1px);
 
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -51,6 +58,16 @@
     --color-chart-4: var(--chart-4);
     --color-chart-5: var(--chart-5);
 
+    --color-rule: var(--rule);
+    --color-hint: var(--hint);
+    --color-hint-foreground: var(--hint-foreground);
+    --color-word-wrong: var(--word-wrong);
+    --color-word-skipped: var(--word-skipped);
+    --color-grade-again: var(--grade-again);
+    --color-grade-hard: var(--grade-hard);
+    --color-grade-good: var(--grade-good);
+    --color-grade-easy: var(--grade-easy);
+
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
@@ -61,75 +78,97 @@
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* Index Card: a box of memory cards marked up in red pencil. */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.87 0 0);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.87 0 0);
+    --background: oklch(0.955 0.012 240);
+    --foreground: oklch(0.26 0.055 262);
+    --card: oklch(0.995 0.003 240);
+    --card-foreground: oklch(0.26 0.055 262);
+    --popover: oklch(0.995 0.003 240);
+    --popover-foreground: oklch(0.26 0.055 262);
+    --primary: oklch(0.4 0.14 262);
+    --primary-foreground: oklch(0.985 0.005 240);
+    --secondary: oklch(0.925 0.014 240);
+    --secondary-foreground: oklch(0.26 0.055 262);
+    --muted: oklch(0.925 0.014 240);
+    --muted-foreground: oklch(0.46 0.035 255);
+    --accent: oklch(0.91 0.02 240);
+    --accent-foreground: oklch(0.26 0.055 262);
+    --destructive: oklch(0.52 0.2 27);
+    --destructive-foreground: oklch(0.52 0.2 27);
+    --border: oklch(0.85 0.02 245);
+    --input: oklch(0.78 0.025 245);
+    --ring: oklch(0.4 0.14 262);
+    --chart-1: oklch(0.4 0.14 262);
+    --chart-2: oklch(0.47 0.12 155);
+    --chart-3: oklch(0.52 0.12 65);
+    --chart-4: oklch(0.52 0.2 27);
+    --chart-5: oklch(0.6 0.08 240);
+    --radius: 0.1875rem;
+    --sidebar: oklch(0.925 0.014 240);
+    --sidebar-foreground: oklch(0.26 0.055 262);
+    --sidebar-primary: oklch(0.4 0.14 262);
+    --sidebar-primary-foreground: oklch(0.985 0.005 240);
+    --sidebar-accent: oklch(0.88 0.022 240);
+    --sidebar-accent-foreground: oklch(0.26 0.055 262);
+    --sidebar-border: oklch(0.85 0.02 245);
+    --sidebar-ring: oklch(0.4 0.14 262);
+
+    /* Ruled card lines, and the marks made on a recitation. */
+    --rule: oklch(0.86 0.045 240);
+    --hint: oklch(0.91 0.14 102);
+    --hint-foreground: oklch(0.28 0.05 262);
+    --word-wrong: oklch(0.52 0.2 27);
+    --word-skipped: oklch(0.6 0.03 250);
+    --grade-again: oklch(0.52 0.2 27);
+    --grade-hard: oklch(0.52 0.12 65);
+    --grade-good: oklch(0.45 0.13 255);
+    --grade-easy: oklch(0.47 0.12 155);
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.145 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.145 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.985 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.396 0.141 25.723);
-    --destructive-foreground: oklch(0.637 0.237 25.331);
-    --border: oklch(0.269 0 0);
-    --input: oklch(0.269 0 0);
-    --ring: oklch(0.439 0 0);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.985 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.269 0 0);
-    --sidebar-ring: oklch(0.439 0 0);
+    --background: oklch(0.22 0.025 255);
+    --foreground: oklch(0.94 0.012 240);
+    --card: oklch(0.275 0.028 255);
+    --card-foreground: oklch(0.94 0.012 240);
+    --popover: oklch(0.275 0.028 255);
+    --popover-foreground: oklch(0.94 0.012 240);
+    --primary: oklch(0.78 0.1 245);
+    --primary-foreground: oklch(0.2 0.04 262);
+    --secondary: oklch(0.32 0.03 255);
+    --secondary-foreground: oklch(0.94 0.012 240);
+    --muted: oklch(0.25 0.027 255);
+    --muted-foreground: oklch(0.75 0.025 245);
+    --accent: oklch(0.33 0.03 255);
+    --accent-foreground: oklch(0.94 0.012 240);
+    --destructive: oklch(0.47 0.17 27);
+    --destructive-foreground: oklch(0.75 0.15 25);
+    --border: oklch(0.38 0.03 255);
+    --input: oklch(0.45 0.03 255);
+    --ring: oklch(0.78 0.1 245);
+    --chart-1: oklch(0.78 0.1 245);
+    --chart-2: oklch(0.79 0.13 155);
+    --chart-3: oklch(0.8 0.12 75);
+    --chart-4: oklch(0.75 0.15 25);
+    --chart-5: oklch(0.62 0.05 245);
+    --sidebar: oklch(0.25 0.027 255);
+    --sidebar-foreground: oklch(0.94 0.012 240);
+    --sidebar-primary: oklch(0.78 0.1 245);
+    --sidebar-primary-foreground: oklch(0.2 0.04 262);
+    --sidebar-accent: oklch(0.33 0.03 255);
+    --sidebar-accent-foreground: oklch(0.94 0.012 240);
+    --sidebar-border: oklch(0.38 0.03 255);
+    --sidebar-ring: oklch(0.78 0.1 245);
+
+    --rule: oklch(0.37 0.035 245);
+    --hint: oklch(0.84 0.13 100);
+    --hint-foreground: oklch(0.22 0.03 255);
+    --word-wrong: oklch(0.75 0.15 25);
+    --word-skipped: oklch(0.62 0.03 250);
+    --grade-again: oklch(0.75 0.15 25);
+    --grade-hard: oklch(0.8 0.12 75);
+    --grade-good: oklch(0.78 0.1 245);
+    --grade-easy: oklch(0.79 0.13 155);
 }
 
 @layer base {
@@ -139,5 +178,42 @@
 
     body {
         @apply bg-background text-foreground;
+    }
+}
+
+@layer components {
+    /* Lines sit just under the text's baseline; --line sets the spacing. */
+    .ruled-lines {
+        --line: 2.7rem;
+        line-height: var(--line);
+        background-image: linear-gradient(
+            transparent calc(var(--line) - 1px),
+            var(--rule) 0
+        );
+        background-size: 100% var(--line);
+        background-position: 0 -8px;
+    }
+
+    .word-swapped {
+        position: relative;
+        text-decoration: line-through 2px var(--word-wrong);
+    }
+
+    .word-swapped::after {
+        content: attr(data-said);
+        position: absolute;
+        left: 50%;
+        top: -1.05em;
+        transform: translateX(-50%) rotate(-4deg);
+        font: 1.02em/1 var(--font-pencil);
+        color: var(--word-wrong);
+        white-space: nowrap;
+    }
+
+    .word-missed {
+        border: 2px solid var(--word-wrong);
+        border-radius: 52% 46% 55% 48%;
+        padding: 0 0.28em;
+        margin-inline: -0.1em;
     }
 }

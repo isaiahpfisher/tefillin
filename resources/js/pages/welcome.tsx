@@ -1,24 +1,59 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { CalendarClock, Mic, SpellCheck } from 'lucide-react';
-import AppLogoIcon from '@/components/app-logo-icon';
+import { GradeBadge } from '@/components/grade-badge';
+import { IndexCard, WordMissed, WordSwapped } from '@/components/index-card';
 import { Button } from '@/components/ui/button';
 import { dashboard, login, register } from '@/routes';
 
 const steps = [
     {
-        icon: Mic,
-        title: 'Recite aloud',
-        body: 'See the reference, then say the passage from memory.',
+        title: 'Say it from memory',
+        body: "You see the reference and nothing else. The text stays hidden until you've finished.",
     },
     {
-        icon: SpellCheck,
-        title: 'Get graded',
-        body: 'Every word is checked against the text, at the strictness you choose.',
+        title: 'See every word marked',
+        body: 'Missed words, swapped words, and extra words are all marked, the way a teacher would mark a page.',
     },
     {
-        icon: CalendarClock,
-        title: 'Review on time',
-        body: 'Spaced repetition brings each verse back right before you forget it.',
+        title: 'Get it back on time',
+        body: "Spaced repetition sets the next review from how well you did. There's nothing to plan.",
+    },
+];
+
+const dividers = [
+    {
+        tab: 'Scripture',
+        sample: 'Rom 8:28–39; Ps 23; John 1:1–14',
+        body: "Type references and they're split into verses for you. KJV and ESV to start.",
+    },
+    {
+        tab: 'Catechism',
+        sample: 'What is the chief end of man?',
+        body: 'The question is your prompt. The answer is what you recite.',
+    },
+    {
+        tab: 'Creeds',
+        sample: 'The Nicene Creed',
+        body: 'Learn it as one piece, or split it clause by clause.',
+    },
+    {
+        tab: 'Your own',
+        sample: 'Paste text or upload a file',
+        body: 'Tefillin proposes where to split it. You can merge and edit before saving.',
+    },
+];
+
+const strictness = [
+    {
+        name: 'Standard',
+        errors: '0 errors',
+        errorsClass: 'text-grade-easy',
+        body: "You corrected yourself, so it's forgiven. So are small words like “the,” “and,” and “of.”",
+    },
+    {
+        name: 'Verbatim',
+        errors: '1 error',
+        errorsClass: 'text-word-wrong',
+        body: "Every word counts. Restarting a line is still fine, because it isn't a memory error.",
     },
 ];
 
@@ -28,42 +63,44 @@ export default function Welcome() {
     return (
         <>
             <Head title="Welcome" />
-            <div className="flex min-h-screen flex-col bg-background text-foreground">
-                <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-5">
-                    <div className="flex items-center gap-2 font-semibold">
-                        <AppLogoIcon className="size-6" />
-                        {name}
-                    </div>
-                    <nav className="flex items-center gap-2">
-                        {auth.user ? (
-                            <Button asChild variant="outline" size="sm">
-                                <Link href={dashboard()}>Dashboard</Link>
-                            </Button>
-                        ) : (
-                            <>
-                                <Button asChild variant="ghost" size="sm">
-                                    <Link href={login()}>Log in</Link>
+            <div className="min-h-screen overflow-clip bg-background text-foreground">
+                <div className="mx-auto max-w-6xl px-5">
+                    <header className="flex items-center justify-between gap-3 border-b-2 border-word-wrong py-5">
+                        <span className="font-display text-2xl leading-none">
+                            {name}
+                        </span>
+                        <nav className="flex items-center gap-2">
+                            {auth.user ? (
+                                <Button asChild variant="outline" size="sm">
+                                    <Link href={dashboard()}>Dashboard</Link>
                                 </Button>
-                                <Button asChild size="sm">
-                                    <Link href={register()}>Get started</Link>
-                                </Button>
-                            </>
-                        )}
-                    </nav>
-                </header>
+                            ) : (
+                                <>
+                                    <Button asChild variant="ghost" size="sm">
+                                        <Link href={login()}>Log in</Link>
+                                    </Button>
+                                    <Button asChild size="sm">
+                                        <Link href={register()}>
+                                            Get started
+                                        </Link>
+                                    </Button>
+                                </>
+                            )}
+                        </nav>
+                    </header>
 
-                <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-16 px-6 py-12">
-                    <section className="grid items-center gap-12 lg:grid-cols-2">
-                        <div className="space-y-6">
-                            <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+                    <section className="grid items-center gap-10 py-10 sm:py-16 lg:grid-cols-[5fr_6fr] lg:gap-16 lg:py-20">
+                        <div>
+                            <h1 className="font-display text-5xl leading-[1.04] text-balance sm:text-6xl lg:text-7xl">
                                 Hide the Word in your heart.
                             </h1>
-                            <p className="max-w-md text-lg text-muted-foreground">
+                            <p className="mt-5 mb-7 max-w-xl text-lg text-muted-foreground">
                                 Memorize Scripture, catechisms, and creeds by
-                                reciting them out loud. {name} listens, grades
-                                every word, and tells you when to review.
+                                saying them out loud. {name} listens, marks
+                                every word, and brings each card back right
+                                before you'd forget it.
                             </p>
-                            <div className="flex gap-3">
+                            <div className="flex flex-wrap gap-2.5">
                                 {auth.user ? (
                                     <Button asChild size="lg">
                                         <Link href={dashboard()}>
@@ -74,7 +111,7 @@ export default function Welcome() {
                                     <>
                                         <Button asChild size="lg">
                                             <Link href={register()}>
-                                                Get started
+                                                Start your first card
                                             </Link>
                                         </Button>
                                         <Button
@@ -89,23 +126,95 @@ export default function Welcome() {
                             </div>
                         </div>
 
-                        <SampleRecitation />
+                        <SampleCard />
                     </section>
+                </div>
 
-                    <section className="grid gap-8 border-t pt-12 sm:grid-cols-3">
-                        {steps.map(({ icon: Icon, title, body }) => (
-                            <div key={title} className="space-y-2">
-                                <Icon className="size-5 text-muted-foreground" />
-                                <h2 className="font-medium">{title}</h2>
-                                <p className="text-sm text-muted-foreground">
+                <Band title="Three steps, every time.">
+                    <div className="grid gap-7 md:grid-cols-3">
+                        {steps.map(({ title, body }, index) => (
+                            <div key={title}>
+                                <span className="font-pencil text-2xl leading-none text-word-wrong">
+                                    {index + 1}.
+                                </span>
+                                <h3 className="mt-2 mb-1.5 font-semibold">
+                                    {title}
+                                </h3>
+                                <p className="text-muted-foreground">{body}</p>
+                            </div>
+                        ))}
+                    </div>
+                </Band>
+
+                <Band title="Keep everything you're learning in one box.">
+                    <div className="grid gap-x-3 gap-y-10 pt-7 sm:grid-cols-2 lg:grid-cols-4">
+                        {dividers.map(({ tab, sample, body }) => (
+                            <div
+                                key={tab}
+                                className="relative rounded-lg rounded-tl-none border bg-card p-4 shadow-sm"
+                            >
+                                <span className="absolute -top-7 -left-px h-7 rounded-t-lg border border-b-0 bg-card px-3 pt-1 font-reference text-sm">
+                                    {tab}
+                                </span>
+                                <p className="font-scripture text-lg leading-snug">
+                                    {sample}
+                                </p>
+                                <p className="mt-2.5 text-sm text-muted-foreground">
                                     {body}
                                 </p>
                             </div>
                         ))}
-                    </section>
-                </main>
+                    </div>
+                </Band>
 
-                <footer className="mx-auto w-full max-w-5xl px-6 py-6 text-xs text-muted-foreground">
+                <Band title="Mark as hard as you want.">
+                    <div className="grid gap-4 md:grid-cols-2">
+                        {strictness.map(
+                            ({ name: level, errors, errorsClass, body }) => (
+                                <div
+                                    key={level}
+                                    className="grid content-start gap-2.5 rounded-lg border bg-card p-5"
+                                >
+                                    <h3 className="flex items-baseline justify-between gap-3 font-semibold">
+                                        {level}
+                                        <span
+                                            className={`font-pencil text-xl leading-none font-normal ${errorsClass}`}
+                                        >
+                                            {errors}
+                                        </span>
+                                    </h3>
+                                    <p className="font-scripture text-xl">
+                                        and have{' '}
+                                        <span className="font-pencil text-word-wrong">
+                                            eternal
+                                        </span>{' '}
+                                        everlasting life
+                                    </p>
+                                    <p className="text-sm text-muted-foreground">
+                                        {body}
+                                    </p>
+                                </div>
+                            ),
+                        )}
+                    </div>
+                </Band>
+
+                <div className="border-t py-12 sm:py-16">
+                    <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5">
+                        <h2 className="font-display text-3xl sm:text-4xl">
+                            Start with one verse.
+                        </h2>
+                        <Button asChild size="lg">
+                            <Link href={auth.user ? dashboard() : register()}>
+                                {auth.user
+                                    ? 'Go to dashboard'
+                                    : 'Create an account'}
+                            </Link>
+                        </Button>
+                    </div>
+                </div>
+
+                <footer className="mx-auto max-w-6xl px-5 pb-6 text-sm text-muted-foreground">
                     Recordings are transcribed and discarded, never stored.
                 </footer>
             </div>
@@ -113,35 +222,54 @@ export default function Welcome() {
     );
 }
 
-// Mirrors the live feedback during a recitation: correct words plain,
-// wrong words in red as spoken, skipped words as a gap.
-function SampleRecitation() {
+function Band({
+    title,
+    children,
+}: {
+    title: string;
+    children: React.ReactNode;
+}) {
     return (
-        <div className="rounded-xl border bg-card p-6 shadow-xs">
-            <div className="flex items-center justify-between text-sm">
-                <span className="font-medium">Psalm 119:11</span>
-                <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="size-2 animate-pulse rounded-full bg-red-500" />
-                    Listening
-                </span>
+        <section className="border-t py-12 first-of-type:border-t-0 sm:py-16">
+            <div className="mx-auto max-w-6xl px-5">
+                <h2 className="mb-7 max-w-2xl font-display text-3xl leading-tight text-balance sm:text-4xl">
+                    {title}
+                </h2>
+                {children}
             </div>
-            <p className="mt-5 font-serif text-xl leading-relaxed">
-                Thy word have I hid in{' '}
-                <span className="text-red-600 dark:text-red-400">my</span>{' '}
-                heart, that I might{' '}
-                <span
-                    aria-label="skipped word"
-                    className="inline-block w-8 border-b-2 border-muted-foreground/40 align-baseline"
-                />{' '}
-                sin against thee.
-            </p>
-            <div className="mt-5 flex gap-4 text-xs text-muted-foreground">
-                <span>
-                    <span className="text-red-600 dark:text-red-400">red</span>{' '}
-                    = said differently
-                </span>
-                <span>___ = skipped</span>
+        </section>
+    );
+}
+
+// Mirrors the results screen: the text as written, marked up in red pencil.
+function SampleCard() {
+    return (
+        <div
+            role="img"
+            aria-label="A graded card for Psalm 119:11. The word mine was said as my, and the word not was skipped. Thirteen of fifteen words correct."
+            className="relative px-3.5 py-6"
+        >
+            <div className="absolute inset-x-3.5 inset-y-2 -rotate-3 rounded-lg border bg-card px-4 py-3 font-reference text-sm text-muted-foreground shadow-sm">
+                Romans 8:28
             </div>
+            <div className="absolute inset-x-3.5 inset-y-2 rotate-2 rounded-lg border bg-card px-4 py-3 text-right font-reference text-sm text-muted-foreground shadow-sm">
+                Shorter Catechism, Q. 1
+            </div>
+            <IndexCard
+                reference="Psalm 119:11 · KJV"
+                score="13/15"
+                className="relative -rotate-[0.5deg]"
+                footer={
+                    <>
+                        <GradeBadge grade="Again" />
+                        <span>87% · back tomorrow</span>
+                    </>
+                }
+            >
+                Thy word have I hid in <WordSwapped said="my">mine</WordSwapped>{' '}
+                heart, that I might <WordMissed>not</WordMissed> sin against
+                thee.
+            </IndexCard>
         </div>
     );
 }

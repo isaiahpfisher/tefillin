@@ -432,6 +432,7 @@ Configurable: **on** or **off**.
 | 23  | Timings                 | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                                                              |
 | 24  | Streak / day            | One graded recitation counts; day rolls over at 4:00 AM in the user's time zone                                               |
 | 25  | Grading location        | Server-authoritative; target text never sent to the browser during a recitation                                               |
+| 26  | Visual design           | "Index Card": ruled memory cards marked in red pencil; handwriting only on score marks and corrections; light and dark themes |
 
 ---
 

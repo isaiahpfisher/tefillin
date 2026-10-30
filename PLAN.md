@@ -90,6 +90,7 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 
 ## Phase 7 — Frontend (§6–8, §10)
 
+- [x] 7.0 Index Card design system: theme tokens, fonts, landing page, card and grade components
 - [ ] 7.1 Library tree + add-by-reference
 - [ ] 7.2 Custom text import with auto-split editor
 - [ ] 7.3 Recitation screen (MediaRecorder, live judgments, hint key, auto-end/stall)

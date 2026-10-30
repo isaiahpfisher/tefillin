@@ -16,6 +16,10 @@ export default defineConfig({
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
                 }),
+                bunny('Young Serif', { weights: [400] }),
+                bunny('Literata', { weights: [400, 500] }),
+                bunny('Courier Prime', { weights: [400] }),
+                bunny('Kalam', { weights: [400] }),
             ],
         }),
         inertia(),
