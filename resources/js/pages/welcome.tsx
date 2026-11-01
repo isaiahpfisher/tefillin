@@ -1,4 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
+import { DividerCard } from '@/components/divider-card';
 import { GradeBadge } from '@/components/grade-badge';
 import { IndexCard, WordMissed, WordSwapped } from '@/components/index-card';
 import { Button } from '@/components/ui/button';
@@ -149,20 +150,14 @@ export default function Welcome() {
                 <Band title="Keep everything you're learning in one box.">
                     <div className="grid gap-x-3 gap-y-10 pt-7 sm:grid-cols-2 lg:grid-cols-4">
                         {dividers.map(({ tab, sample, body }) => (
-                            <div
-                                key={tab}
-                                className="relative rounded-lg rounded-tl-none border bg-card p-4 shadow-sm"
-                            >
-                                <span className="absolute -top-7 -left-px h-7 rounded-t-lg border border-b-0 bg-card px-3 pt-1 font-reference text-sm">
-                                    {tab}
-                                </span>
+                            <DividerCard key={tab} tab={tab}>
                                 <p className="font-scripture text-lg leading-snug">
                                     {sample}
                                 </p>
                                 <p className="mt-2.5 text-sm text-muted-foreground">
                                     {body}
                                 </p>
-                            </div>
+                            </DividerCard>
                         ))}
                     </div>
                 </Band>
@@ -261,7 +256,7 @@ function SampleCard() {
                 className="relative -rotate-[0.5deg]"
                 footer={
                     <>
-                        <GradeBadge grade="Again" />
+                        <GradeBadge grade="again" />
                         <span>87% · back tomorrow</span>
                     </>
                 }

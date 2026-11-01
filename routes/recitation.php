@@ -10,6 +10,8 @@ Route::bind('session', function (string $id) {
 });
 
 Route::middleware('auth')->prefix('recitations')->name('recitations.')->group(function () {
+    Route::get('new', [RecitationController::class, 'create'])->name('create');
+    Route::get('{session}', [RecitationController::class, 'show'])->name('show');
     Route::post('/', [RecitationController::class, 'store'])->middleware('throttle:recitation')->name('store');
     Route::post('{session}/hint', [RecitationController::class, 'hint'])->middleware('throttle:recitation')->name('hint');
     Route::post('{session}/live', [RecitationController::class, 'live'])->middleware('throttle:recitation-live')->name('live');

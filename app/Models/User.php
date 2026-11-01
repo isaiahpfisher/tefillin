@@ -21,6 +21,10 @@ use Illuminate\Support\Carbon;
  * @property string $timezone
  * @property Strictness $strictness
  * @property int $threshold
+ * @property int|null $default_translation_id
+ * @property bool $live_feedback
+ * @property int $auto_end_seconds
+ * @property int $stall_seconds
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -30,7 +34,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'timezone', 'strictness', 'threshold', 'password'])]
+#[Fillable(['name', 'email', 'timezone', 'strictness', 'threshold', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -51,6 +55,16 @@ class User extends Authenticatable
     public function gradingDefaults(): GradingSettings
     {
         return new GradingSettings($this->strictness, $this->threshold);
+    }
+
+    /**
+     * The translation offered first: the user's choice, or KJV until they make one.
+     */
+    public function defaultTranslation(): ?Translation
+    {
+        return Translation::find($this->default_translation_id)
+            ?? Translation::where('code', 'KJV')->first()
+            ?? Translation::orderBy('code')->first();
     }
 
     /**
@@ -97,6 +111,9 @@ class User extends Authenticatable
             'password' => 'hashed',
             'strictness' => Strictness::class,
             'threshold' => 'integer',
+            'live_feedback' => 'boolean',
+            'auto_end_seconds' => 'integer',
+            'stall_seconds' => 'integer',
         ];
     }
 }

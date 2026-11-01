@@ -6,12 +6,14 @@ import { cn } from '@/lib/utils';
 export function IndexCard({
     reference,
     score,
+    perfect = false,
     footer,
     className,
     children,
 }: {
     reference: string;
     score?: string;
+    perfect?: boolean;
     footer?: ReactNode;
     className?: string;
     children: ReactNode;
@@ -26,7 +28,12 @@ export function IndexCard({
             <div className="flex items-baseline justify-between gap-3 border-b-2 border-word-wrong pb-2 font-reference">
                 <span>{reference}</span>
                 {score && (
-                    <span className="-rotate-4 font-pencil text-3xl leading-none text-word-wrong">
+                    <span
+                        className={cn(
+                            '-rotate-4 font-pencil text-3xl leading-none',
+                            perfect ? 'text-grade-easy' : 'text-word-wrong',
+                        )}
+                    >
                         {score}
                     </span>
                 )}
@@ -55,6 +62,16 @@ export function WordSwapped({
         <span className="word-swapped" data-said={said}>
             {children}
         </span>
+    );
+}
+
+// Where a word was skipped during a recitation, without saying which word.
+export function WordGap() {
+    return (
+        <span
+            aria-label="skipped"
+            className="mx-0.5 inline-block h-0.5 w-[1.5em] bg-word-skipped align-baseline"
+        />
     );
 }
 

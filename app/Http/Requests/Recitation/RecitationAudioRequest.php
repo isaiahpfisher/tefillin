@@ -23,6 +23,7 @@ class RecitationAudioRequest extends FormRequest
     {
         return [
             'audio' => [$this->routeIs('recitations.hint') ? 'nullable' : 'required', 'file', 'max:'.self::MAX_KILOBYTES, 'mimetypes:audio/*,video/webm,video/mp4,application/ogg'],
+            'fake_transcript' => ['nullable', 'string', 'max:20000'],
         ];
     }
 }

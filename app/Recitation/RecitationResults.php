@@ -31,6 +31,7 @@ class RecitationResults
         return [
             'id' => $session->id,
             'is_esv' => $session->units()[0]->translation?->isEsv() === true,
+            'translation' => $session->units()[0]->translation?->code,
             'passage' => $passageAttempt === null ? null : $this->attempt($passageAttempt),
             'units' => $unitAttempts->values()->map(fn (Attempt $attempt, int $index) => [
                 ...$this->attempt($attempt),
@@ -51,7 +52,7 @@ class RecitationResults
         return [
             'label' => match (true) {
                 $item instanceof Passage => $item->label(),
-                $item instanceof Unit => $item->promptText(),
+                $item instanceof Unit => RecitationPrompts::forUnit($item),
                 default => null,
             },
             'accuracy' => round($attempt->accuracy, 1),

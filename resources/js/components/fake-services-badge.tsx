@@ -17,7 +17,7 @@ export function FakeServicesBadge() {
     }
 
     return (
-        <div className="flex flex-wrap gap-1 px-2 group-data-[collapsible=icon]:hidden">
+        <div className="hidden gap-1 md:flex">
             {fakeServices.map((service) => (
                 <Badge
                     key={service}

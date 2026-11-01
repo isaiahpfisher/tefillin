@@ -5,6 +5,7 @@ namespace App\Library;
 use App\Models\Unit;
 use App\Models\Verse;
 use App\Services\Esv\EsvClient;
+use App\Services\Esv\EsvRequestFailed;
 
 /**
  * Resolves the recitation text for units:
@@ -22,6 +23,7 @@ class UnitText
 
     /**
      * @throws MissingUnitText
+     * @throws EsvRequestFailed
      */
     public function for(Unit $unit): string
     {
@@ -33,6 +35,7 @@ class UnitText
      * @return array<int, string> Unit id => text.
      *
      * @throws MissingUnitText
+     * @throws EsvRequestFailed
      */
     public function forUnits(iterable $units): array
     {

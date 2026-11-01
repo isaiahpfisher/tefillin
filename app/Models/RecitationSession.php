@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property int $user_id
  * @property int|null $passage_id
+ * @property int|null $collection_id
  * @property list<int> $unit_ids
  * @property Strictness $strictness
  * @property int $threshold
@@ -30,7 +31,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'passage_id', 'unit_ids', 'strictness', 'threshold', 'hinted', 'position', 'attempt_ids', 'outcome', 'completed_at'])]
+#[Fillable(['user_id', 'passage_id', 'collection_id', 'unit_ids', 'strictness', 'threshold', 'hinted', 'position', 'attempt_ids', 'outcome', 'completed_at'])]
 class RecitationSession extends Model
 {
     use HasUlids, MassPrunable;

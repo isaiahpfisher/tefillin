@@ -1,0 +1,459 @@
+import { Form, Head, Link, router } from '@inertiajs/react';
+import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import CollectionController from '@/actions/App/Http/Controllers/CollectionController';
+import LibraryController from '@/actions/App/Http/Controllers/LibraryController';
+import LibraryItemController from '@/actions/App/Http/Controllers/LibraryItemController';
+import { DividerCard } from '@/components/divider-card';
+import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
+import { DeleteItemDialog } from '@/components/item-actions';
+import type { ItemType } from '@/components/item-actions';
+import { Button } from '@/components/ui/button';
+import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { show as showCollection } from '@/routes/collections';
+import {
+    create as createDocument,
+    show as showDocument,
+} from '@/routes/documents';
+import { browse, chapter as chapterRoute, index } from '@/routes/library';
+
+type Translation = { id: number; code: string; name: string };
+
+type Chapter = {
+    book: number;
+    chapter: number;
+    label: string;
+    verses: number;
+    passages: number;
+};
+
+type TranslationTree = {
+    code: string;
+    name: string;
+    books: { label: string; chapters: Chapter[] }[];
+};
+
+type CustomText = { id: number; title: string; items: number };
+
+type CollectionSummary = {
+    id: number;
+    name: string;
+    strictness: string;
+    threshold: number;
+    items: number;
+};
+
+type ArchivedItem = {
+    type: ItemType;
+    id: number;
+    label: string;
+    detail: string | null;
+};
+
+// Small libraries read better fully open; large ones would be a wall of links.
+const OPEN_BOOKS_UP_TO = 3;
+
+export default function Library({
+    translations,
+    default_translation_id,
+    tree,
+    collections,
+    archived,
+    documents,
+}: {
+    translations: Translation[];
+    default_translation_id: number | null;
+    tree: TranslationTree[];
+    collections: CollectionSummary[];
+    archived: ArchivedItem[];
+    documents: CustomText[];
+}) {
+    return (
+        <>
+            <Head title="Library" />
+
+            <div className="w-full space-y-10 p-4 sm:p-6">
+                <div>
+                    <Heading
+                        title="Library"
+                        description="Everything you're memorizing, by translation and book."
+                    />
+
+                    <Form
+                        {...LibraryController.store.form()}
+                        options={{ preserveScroll: true }}
+                        resetOnSuccess={['references']}
+                        className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+                    >
+                        {({ processing, errors }) => (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="references">
+                                        Add scripture
+                                    </Label>
+                                    <Input
+                                        id="references"
+                                        name="references"
+                                        required
+                                        autoComplete="off"
+                                        placeholder="Rom 8:28–39; Ps 23; John 3:16"
+                                    />
+                                </div>
+
+                                <div className="grid gap-2">
+                                    <Label htmlFor="translation_id">
+                                        Translation
+                                    </Label>
+                                    <Select
+                                        name="translation_id"
+                                        defaultValue={String(
+                                            default_translation_id,
+                                        )}
+                                    >
+                                        <SelectTrigger
+                                            id="translation_id"
+                                            className="w-full sm:w-28"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {translations.map((translation) => (
+                                                <SelectItem
+                                                    key={translation.id}
+                                                    value={String(
+                                                        translation.id,
+                                                    )}
+                                                >
+                                                    {translation.code}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <Button disabled={processing}>Add</Button>
+
+                                <div className="sm:col-span-3">
+                                    <InputError message={errors.references} />
+                                    <InputError
+                                        message={errors.translation_id}
+                                    />
+                                    {!errors.references && (
+                                        <p className="text-sm text-muted-foreground">
+                                            Separate references with semicolons.
+                                            A range or chapter becomes a passage
+                                            you can also recite as a whole.{' '}
+                                            <Link
+                                                href={browse()}
+                                                className="font-medium text-foreground underline underline-offset-4"
+                                            >
+                                                Browse by book instead
+                                            </Link>
+                                        </p>
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </Form>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+                    <div>
+                        <h2 className="font-semibold">Add a custom text</h2>
+                        <p className="text-sm text-muted-foreground">
+                            A catechism, a creed, or anything else you want to
+                            memorize.
+                        </p>
+                    </div>
+                    <Button asChild variant="outline">
+                        <Link href={createDocument()}>Add text</Link>
+                    </Button>
+                </div>
+
+                <Form
+                    {...CollectionController.store.form()}
+                    className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <div className="grid gap-2">
+                                <Label htmlFor="collection-name">
+                                    New collection
+                                </Label>
+                                <Input
+                                    id="collection-name"
+                                    name="name"
+                                    required
+                                    maxLength={100}
+                                    autoComplete="off"
+                                    placeholder="Sermon on the Mount"
+                                />
+                            </div>
+                            <Button variant="outline" disabled={processing}>
+                                Create
+                            </Button>
+                            <div className="sm:col-span-2">
+                                <InputError message={errors.name} />
+                                {!errors.name && (
+                                    <p className="text-sm text-muted-foreground">
+                                        Group verses, passages, and custom texts
+                                        together, with their own strictness and
+                                        passing score.
+                                    </p>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </Form>
+
+                {tree.length === 0 &&
+                documents.length === 0 &&
+                collections.length === 0 ? (
+                    <div className="rounded-lg border border-dashed p-8 text-center">
+                        <p className="font-display text-2xl">
+                            Your library is empty.
+                        </p>
+                        <p className="mt-2 text-muted-foreground">
+                            Add your first verse above. Psalm 23 or John 3:16
+                            are good places to start.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="space-y-12 pt-7">
+                        {collections.length > 0 && (
+                            <DividerCard tab="Collections" className="p-0">
+                                <h2 className="sr-only">Collections</h2>
+                                <ul className="divide-y">
+                                    {collections.map((collection) => (
+                                        <li key={collection.id}>
+                                            <Link
+                                                href={showCollection(
+                                                    collection.id,
+                                                )}
+                                                className="flex items-baseline justify-between gap-3 px-4 py-3 hover:bg-accent"
+                                            >
+                                                <span className="min-w-0 font-semibold">
+                                                    {collection.name}
+                                                </span>
+                                                <span className="text-sm whitespace-nowrap text-muted-foreground">
+                                                    {collection.items}{' '}
+                                                    {collection.items === 1
+                                                        ? 'item'
+                                                        : 'items'}{' '}
+                                                    ·{' '}
+                                                    <span className="capitalize">
+                                                        {collection.strictness}
+                                                    </span>{' '}
+                                                    · {collection.threshold}%
+                                                </span>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </DividerCard>
+                        )}
+
+                        {tree.map((translation) => (
+                            <TranslationSection
+                                key={translation.code}
+                                translation={translation}
+                            />
+                        ))}
+
+                        {documents.length > 0 && (
+                            <DividerCard tab="Custom" className="p-0">
+                                <h2 className="sr-only">Custom texts</h2>
+                                <ul className="divide-y">
+                                    {documents.map((document) => (
+                                        <li key={document.id}>
+                                            <Link
+                                                href={showDocument(document.id)}
+                                                className="flex items-baseline justify-between gap-3 px-4 py-3 hover:bg-accent"
+                                            >
+                                                <span className="min-w-0 font-semibold">
+                                                    {document.title}
+                                                </span>
+                                                <span className="text-sm whitespace-nowrap text-muted-foreground">
+                                                    {document.items}{' '}
+                                                    {document.items === 1
+                                                        ? 'item'
+                                                        : 'items'}
+                                                </span>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </DividerCard>
+                        )}
+                    </div>
+                )}
+
+                {archived.length > 0 && <ArchivedSection items={archived} />}
+            </div>
+        </>
+    );
+}
+
+function ArchivedSection({ items }: { items: ArchivedItem[] }) {
+    return (
+        <Collapsible className="rounded-lg border bg-card">
+            <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-3 text-left font-semibold hover:bg-accent">
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+                Archived
+                <span className="ml-auto text-sm font-normal text-muted-foreground">
+                    {items.length} {items.length === 1 ? 'item' : 'items'}
+                </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+                <p className="px-4 pb-2 text-sm text-muted-foreground">
+                    Archived items aren’t due and don’t appear in collections.
+                    Their schedules and history are kept.
+                </p>
+                <ul className="divide-y border-t">
+                    {items.map((item) => (
+                        <ArchivedRow
+                            key={`${item.type}-${item.id}`}
+                            item={item}
+                        />
+                    ))}
+                </ul>
+            </CollapsibleContent>
+        </Collapsible>
+    );
+}
+
+function ArchivedRow({ item }: { item: ArchivedItem }) {
+    const [confirming, setConfirming] = useState(false);
+
+    return (
+        <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
+            <span className="min-w-0 font-medium">
+                {item.label}
+                {item.detail && (
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        {item.detail}
+                    </span>
+                )}
+            </span>
+            <span className="flex items-center gap-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                        router.post(
+                            LibraryItemController.restore.url([
+                                item.type,
+                                item.id,
+                            ]),
+                            {},
+                            { preserveScroll: true },
+                        )
+                    }
+                >
+                    Restore
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfirming(true)}
+                >
+                    Delete
+                </Button>
+            </span>
+            <DeleteItemDialog
+                type={item.type}
+                id={item.id}
+                label={item.label}
+                open={confirming}
+                onOpenChange={setConfirming}
+            />
+        </li>
+    );
+}
+
+function TranslationSection({ translation }: { translation: TranslationTree }) {
+    return (
+        <DividerCard tab={translation.code} className="p-0">
+            <h2 className="sr-only">{translation.name}</h2>
+            <div className="divide-y">
+                {translation.books.map((book) => (
+                    <Collapsible
+                        key={book.label}
+                        defaultOpen={
+                            translation.books.length <= OPEN_BOOKS_UP_TO
+                        }
+                    >
+                        <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-3 text-left font-semibold hover:bg-accent">
+                            <ChevronRight className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+                            {book.label}
+                            <span className="ml-auto text-sm font-normal text-muted-foreground">
+                                {book.chapters.length}{' '}
+                                {book.chapters.length === 1
+                                    ? 'chapter'
+                                    : 'chapters'}
+                            </span>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                            <ul
+                                className={cn(
+                                    'grid gap-px px-4 pb-3',
+                                    book.chapters.length > 4 &&
+                                        'sm:grid-cols-2',
+                                )}
+                            >
+                                {book.chapters.map((chapter) => (
+                                    <li key={chapter.chapter}>
+                                        <Link
+                                            href={chapterRoute({
+                                                translation: translation.code,
+                                                bookNumber: chapter.book,
+                                                chapter: chapter.chapter,
+                                            })}
+                                            className="flex items-baseline justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent"
+                                        >
+                                            <span>{chapter.label}</span>
+                                            <span className="text-sm whitespace-nowrap text-muted-foreground">
+                                                {countLabel(chapter)}
+                                            </span>
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </CollapsibleContent>
+                    </Collapsible>
+                ))}
+            </div>
+        </DividerCard>
+    );
+}
+
+function countLabel({ verses, passages }: Chapter) {
+    const parts = [`${verses} ${verses === 1 ? 'verse' : 'verses'}`];
+
+    if (passages > 0) {
+        parts.push(`${passages} ${passages === 1 ? 'passage' : 'passages'}`);
+    }
+
+    return parts.join(' · ');
+}
+
+Library.layout = {
+    breadcrumbs: [{ title: 'Library', href: index() }],
+};

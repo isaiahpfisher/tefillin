@@ -32,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $prompt
  * @property string|null $recitation_text
  * @property Carbon|null $archived_at
+ * @property-read int $passages_count
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */

@@ -91,14 +91,18 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 ## Phase 7 — Frontend (§6–8, §10)
 
 - [x] 7.0 Index Card design system: theme tokens, fonts, landing page, card and grade components
-- [ ] 7.1 Library tree + add-by-reference
-- [ ] 7.2 Custom text import with auto-split editor
-- [ ] 7.3 Recitation screen (MediaRecorder, live judgments, hint key, auto-end/stall)
-- [ ] 7.4 Results screen
-- [ ] 7.5 Home: due today, grouped into runs
-- [ ] 7.6 History and progress views
-- [ ] 7.7 Settings (strictness, threshold, live feedback, timings, usage today)
-- [ ] 7.8 ESV copyright footer on every ESV screen
+- [x] 7.1 Library tree + add-by-reference
+- [x] 7.1a Browse picker: pick a book, then check off chapters or verse ranges (§4.4)
+- [x] 7.1b Collections: create, add items, strictness and threshold per collection (§4.6)
+- [x] 7.1c Library actions: archive and delete items
+- [x] 7.2 Custom text import with auto-split editor
+- [x] 7.2a Edit a saved custom text: keep the schedule, offer "Reset schedule", and treat split or merge as new units (§4.5)
+- [x] 7.3 Recitation screen (MediaRecorder, live judgments, hint key, auto-end/stall)
+- [x] 7.4 Results screen
+- [x] 7.5 Home: due today, grouped into runs
+- [x] 7.6 History and progress views
+- [x] 7.7 Settings (default translation, strictness, threshold, live feedback, timings, usage today)
+- [x] 7.8 ESV copyright footer on every ESV screen
 
 ## Later
 

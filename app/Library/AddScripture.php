@@ -45,6 +45,16 @@ class AddScripture
             array_push($ranges, ...$reference->ranges);
         }
 
+        return $this->ranges($user, $translation, $ranges);
+    }
+
+    /**
+     * @param  list<VerseRange>  $ranges
+     *
+     * @throws EsvLimitExceeded
+     */
+    public function ranges(User $user, Translation $translation, array $ranges): AddedScripture
+    {
         if ($translation->isEsv()) {
             $violations = array_values(array_filter(array_map(EsvLimit::violation(...), $ranges)));
 

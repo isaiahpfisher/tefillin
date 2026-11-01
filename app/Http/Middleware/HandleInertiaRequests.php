@@ -41,7 +41,6 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
-            'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'fakeServices' => array_values(array_filter(
                 ['whisper', 'esv'],
                 fn (string $service) => config("services.{$service}.driver") === 'fake',

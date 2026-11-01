@@ -31,7 +31,7 @@ use Illuminate\Support\Carbon;
 #[Fillable(['user_id', 'stability', 'difficulty', 'interval_days', 'last_reviewed_on', 'due_on', 'reviews'])]
 class ReviewState extends Model
 {
-    private const MATURE_AFTER_DAYS = 21;
+    public const MATURE_AFTER_DAYS = 21;
 
     public function memoryState(): MemoryState
     {

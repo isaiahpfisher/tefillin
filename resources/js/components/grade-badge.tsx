@@ -1,12 +1,12 @@
 import { cn } from '@/lib/utils';
 
-export type Grade = 'Again' | 'Hard' | 'Good' | 'Easy';
+export type Grade = 'again' | 'hard' | 'good' | 'easy';
 
 const colors: Record<Grade, string> = {
-    Again: 'text-grade-again',
-    Hard: 'text-grade-hard',
-    Good: 'text-grade-good',
-    Easy: 'text-grade-easy',
+    again: 'text-grade-again',
+    hard: 'text-grade-hard',
+    good: 'text-grade-good',
+    easy: 'text-grade-easy',
 };
 
 export function GradeBadge({
@@ -19,7 +19,7 @@ export function GradeBadge({
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1.5 rounded-sm border border-current px-2 py-1 text-xs leading-none font-semibold',
+                'inline-flex items-center gap-1.5 rounded-sm border border-current px-2 py-1 text-xs leading-none font-semibold capitalize',
                 colors[grade],
                 className,
             )}

@@ -42,25 +42,16 @@ class StartRecitation
             throw ValidationException::withMessages(['collection_id' => __('That collection doesn’t exist.')]);
         }
 
-        $passage = null;
+        [$passage, $units] = $this->items($user, $passageId, $unitIds);
 
-        if ($passageId !== null) {
-            $passage = $user->passages()->active()->whereKey($passageId)->first()
-                ?? throw ValidationException::withMessages(['passage_id' => __('That passage doesn’t exist.')]);
-            $units = array_values($passage->units->all());
-            $settings = $this->resolver->forPassage($passage, $collection);
-        } else {
-            $units = $this->unitsInOrder($user, $unitIds);
-            $settings = $this->strictestFor($units, $collection);
-        }
-
-        if ($units === []) {
-            throw ValidationException::withMessages(['unit_ids' => __('There’s nothing to recite.')]);
-        }
+        $settings = $passage !== null
+            ? $this->resolver->forPassage($passage, $collection)
+            : $this->strictestFor($units, $collection);
 
         $session = RecitationSession::create([
             'user_id' => $user->id,
             'passage_id' => $passage?->id,
+            'collection_id' => $collection?->id,
             'unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units),
             'strictness' => $settings->strictness,
             'threshold' => $settings->threshold,
@@ -71,6 +62,31 @@ class StartRecitation
         $this->text->for($session, $session->units());
 
         return $session;
+    }
+
+    /**
+     * What a session would cover. Throws if it isn't the user's to recite.
+     *
+     * @param  list<int>  $unitIds  Ignored when a passage is given.
+     * @return array{Passage|null, non-empty-list<Unit>}
+     */
+    public function items(User $user, ?int $passageId, array $unitIds): array
+    {
+        $passage = null;
+
+        if ($passageId !== null) {
+            $passage = $user->passages()->active()->whereKey($passageId)->first()
+                ?? throw ValidationException::withMessages(['passage_id' => __('That passage doesn’t exist.')]);
+            $units = array_values($passage->units->all());
+        } else {
+            $units = $this->unitsInOrder($user, $unitIds);
+        }
+
+        if ($units === []) {
+            throw ValidationException::withMessages(['unit_ids' => __('There’s nothing to recite.')]);
+        }
+
+        return [$passage, $units];
     }
 
     /**
@@ -97,14 +113,10 @@ class StartRecitation
     }
 
     /**
-     * @param  list<Unit>  $units
+     * @param  non-empty-list<Unit>  $units
      */
     private function strictestFor(array $units, ?Collection $collection): GradingSettings
     {
-        if ($units === []) {
-            throw ValidationException::withMessages(['unit_ids' => __('There’s nothing to recite.')]);
-        }
-
         $settings = array_map(fn (Unit $unit) => $this->resolver->forUnit($unit, $collection), $units);
 
         return GradingSettings::strictest(...$settings);

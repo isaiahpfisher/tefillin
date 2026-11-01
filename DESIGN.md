@@ -60,25 +60,32 @@ Use `text-balance` on large headings, and keep running text under about 65 chara
 
 ## Recitation marks
 
-| State             | While reciting                 | On the results screen                           |
-| ----------------- | ------------------------------ | ----------------------------------------------- |
-| Correct           | Plain text                     | Plain text                                      |
-| Wrong or swapped  | `text-word-wrong`, as said     | `WordSwapped`: struck, with the said word above |
-| Skipped or missed | A short `word-skipped` gap     | `WordMissed`: circled                           |
-| Inserted          | `text-word-wrong`, as said     | Pencil font in `word-wrong`                     |
-| Hinted            | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                  |
+| State             | While reciting                 | On the results screen                                               |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------- |
+| Correct           | Plain text                     | Plain text                                                          |
+| Wrong or swapped  | `text-word-wrong`, as said     | `WordSwapped`: struck, with the said word above                     |
+| Skipped or missed | A short `word-skipped` gap     | `WordMissed`: circled, or one squiggle under three or more in a row |
+| Inserted          | `text-word-wrong`, as said     | Pencil font in `word-wrong`                                         |
+| Hinted            | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                                      |
 
-No component exists yet for the live gap marker, hinted words, or inserted words. Add them when building the recitation and results screens (Phase 7.3 and 7.4).
+The live marks are in `resources/js/components/recitation-words.tsx`, along with the results marks.
 
 ## Components
 
 - **`IndexCard`**: use it for a passage being shown or graded. It has a reference on a red header rule, an optional pencil score, ruled text, and an optional footer. Don't use it for settings, lists, or other general containers, which use shadcn's `Card`.
-- **`GradeBadge`**: the only way to show a grade. Takes `Again`, `Hard`, `Good`, or `Easy`.
+- **`DividerCard`**: a card with a typed tab on top, for grouping things the way a card file does, such as translations in the library. Leave 1.75rem of space above it for the tab.
+- **`GradeBadge`**: the only way to show a grade. Takes `again`, `hard`, `good`, or `easy`, as the API returns them.
 - **`ruled-lines`**: set the matching line height with `text-xl/[2.7rem]`. A size utility without it overrides the line height and the text drifts off the lines.
 - **`Heading`**: use it for page headings in the app. It already applies the display face.
 - **shadcn/ui**: use it for forms, dialogs, menus, and other standard controls. It picks up the theme from tokens, so don't restyle components page by page.
 
 A slight rotation is fine for a hero or decorative card, up to about 3°. Keep working cards straight, including the one on the recitation and results screens.
+
+## Layout
+
+Navigation is a slim top bar, with no sidebar. The app has only a few destinations, and recitation needs the screen clear. The bar and page content share one column, up to `max-w-4xl`, so edges line up. Pages add their own padding with `p-4 sm:p-6`.
+
+Add a link to `navItems` in `resources/js/components/app-header.tsx` only for a top-level destination. Everything else belongs on the page it relates to.
 
 ## Writing
 

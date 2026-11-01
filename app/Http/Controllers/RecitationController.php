@@ -8,13 +8,20 @@ use App\Models\RecitationSession;
 use App\Models\Unit;
 use App\Recitation\QuotaExhausted;
 use App\Recitation\RecitationEngine;
+use App\Recitation\RecitationPrompts;
 use App\Recitation\RecitationResults;
 use App\Recitation\StartRecitation;
 use App\Recitation\UsageQuota;
 use App\Services\Esv\EsvRequestFailed;
+use App\Services\Transcription\FakeTranscriber;
+use App\Services\Transcription\Transcriber;
 use App\Services\Transcription\TranscriptionFailed;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
 
 /**
  * JSON API for the recitation screen. Until a session is finished, responses
@@ -22,6 +29,69 @@ use Illuminate\Http\UploadedFile;
  */
 class RecitationController extends Controller
 {
+    /**
+     * The screen before recording starts. No session exists until Start is
+     * pressed, so opening this page uses nothing and fetches no ESV text.
+     */
+    public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response
+    {
+        $user = $request->user();
+        $passageId = $request->integer('passage') ?: null;
+        $collectionId = $request->integer('collection') ?: null;
+
+        abort_if($collectionId !== null && ! $user->collections()->whereKey($collectionId)->exists(), 404);
+
+        /** @var list<int> $unitIds */
+        $unitIds = array_values(array_map(intval(...), array_filter((array) $request->query('units'), is_numeric(...))));
+
+        try {
+            [$passage, $units] = $start->items($user, $passageId, $unitIds);
+        } catch (ValidationException) {
+            abort(404);
+        }
+
+        $isCustom = $units[0]->section_id !== null;
+
+        return Inertia::render('recitations/recite', [
+            'title' => RecitationPrompts::title($units, $passage),
+            // A run of custom units needs its questions; verses only need the title.
+            'prompts' => $isCustom && count($units) > 1
+                ? array_map(RecitationPrompts::forUnit(...), $units)
+                : [],
+            'target' => [
+                ...($passage !== null
+                    ? ['passage_id' => $passage->id]
+                    : ['unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units)]),
+                ...($collectionId !== null ? ['collection_id' => $collectionId] : []),
+            ],
+            'is_esv' => $units[0]->translation?->isEsv() === true,
+            'translation' => $units[0]->translation?->code,
+            'usage' => $quota->summary($user),
+            'preferences' => [
+                'live_feedback' => $user->live_feedback,
+                'auto_end_seconds' => $user->auto_end_seconds,
+                'stall_seconds' => $user->stall_seconds,
+            ],
+            // Today's items start with one click (§7.1).
+            'autostart' => $request->boolean('start') && ! $quota->isExhausted($user),
+        ]);
+    }
+
+    public function show(Request $request, RecitationSession $session, RecitationResults $results): Response
+    {
+        abort_unless($session->isCompleted(), 404);
+
+        return Inertia::render('recitations/results', [
+            ...$results->for($session, $request->user()),
+            'again' => [
+                ...($session->passage_id !== null
+                    ? ['passage' => $session->passage_id]
+                    : ['units' => $session->unit_ids]),
+                ...($session->collection_id !== null ? ['collection' => $session->collection_id] : []),
+            ],
+        ]);
+    }
+
     public function store(StartRecitationRequest $request, StartRecitation $start, UsageQuota $quota): JsonResponse
     {
         $user = $request->user();
@@ -43,19 +113,21 @@ class RecitationController extends Controller
 
         return response()->json([
             'id' => $session->id,
-            'title' => $session->passage?->label() ?? $units[0]->promptText(),
-            'prompts' => array_map(fn (Unit $unit) => ['unit_id' => $unit->id, 'prompt' => $unit->promptText()], $units),
+            'title' => RecitationPrompts::title($units, $session->passage),
+            'prompts' => array_map(fn (Unit $unit) => ['unit_id' => $unit->id, 'prompt' => RecitationPrompts::forUnit($unit)], $units),
             'is_esv' => $units[0]->translation?->isEsv() === true,
             'strictness' => $session->strictness->value,
             'threshold' => $session->threshold,
         ], 201);
     }
 
-    public function hint(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine): JsonResponse
+    public function hint(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse
     {
         if ($session->isCompleted()) {
             return $this->alreadyFinished();
         }
+
+        $this->useFakeTranscript($request, $transcriber);
 
         try {
             return response()->json($engine->hint($session, $this->audio($request)));
@@ -64,7 +136,7 @@ class RecitationController extends Controller
         }
     }
 
-    public function live(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine): JsonResponse
+    public function live(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse
     {
         if ($session->isCompleted()) {
             return $this->alreadyFinished();
@@ -72,6 +144,8 @@ class RecitationController extends Controller
 
         $audio = $this->audio($request);
         abort_if($audio === null, 422);
+
+        $this->useFakeTranscript($request, $transcriber);
 
         try {
             return response()->json($engine->live($session, $audio));
@@ -81,10 +155,12 @@ class RecitationController extends Controller
         }
     }
 
-    public function finish(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, RecitationResults $results): JsonResponse
+    public function finish(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, RecitationResults $results, Transcriber $transcriber): JsonResponse
     {
         $audio = $this->audio($request);
         abort_if($audio === null, 422);
+
+        $this->useFakeTranscript($request, $transcriber);
 
         try {
             $finished = $engine->finish($session, $audio);
@@ -94,6 +170,17 @@ class RecitationController extends Controller
         }
 
         return response()->json($results->for($finished, $request->user()));
+    }
+
+    /**
+     * Without a Whisper key, lets development pretend what was said. The fake
+     * refuses to run in production, so this does nothing for a real transcriber.
+     */
+    private function useFakeTranscript(RecitationAudioRequest $request, Transcriber $transcriber): void
+    {
+        if ($transcriber instanceof FakeTranscriber && $request->filled('fake_transcript')) {
+            $transcriber->push($request->string('fake_transcript')->toString());
+        }
     }
 
     private function audio(RecitationAudioRequest $request): ?UploadedFile
