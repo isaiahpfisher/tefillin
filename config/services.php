@@ -39,6 +39,8 @@ return [
     |
     */
 
+    // "openai" for any OpenAI-compatible /audio/transcriptions API, or
+    // "whisperai" for api.whisperai.com, which ignores the model.
     'whisper' => [
         'driver' => env('WHISPER_DRIVER', env('WHISPER_API_KEY') ? 'openai' : 'fake'),
         'key' => env('WHISPER_API_KEY'),

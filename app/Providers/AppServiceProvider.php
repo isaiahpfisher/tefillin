@@ -11,6 +11,7 @@ use App\Services\Esv\FakeEsvClient;
 use App\Services\Esv\HttpEsvClient;
 use App\Services\Transcription\FakeTranscriber;
 use App\Services\Transcription\Transcriber;
+use App\Services\Transcription\WhisperAiTranscriber;
 use App\Services\Transcription\WhisperTranscriber;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -73,6 +74,11 @@ class AppServiceProvider extends ServiceProvider
                 $this->requireKey('whisper'),
                 config()->string('services.whisper.base_url'),
                 config()->string('services.whisper.model'),
+                config()->integer('services.whisper.timeout'),
+            ),
+            'whisperai' => new WhisperAiTranscriber(
+                $this->requireKey('whisper'),
+                config()->string('services.whisper.base_url'),
                 config()->integer('services.whisper.timeout'),
             ),
             'fake' => $this->guardFake('whisper', new FakeTranscriber),

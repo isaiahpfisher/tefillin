@@ -5,6 +5,7 @@ use App\Services\Esv\FakeEsvClient;
 use App\Services\Esv\HttpEsvClient;
 use App\Services\Transcription\FakeTranscriber;
 use App\Services\Transcription\Transcriber;
+use App\Services\Transcription\WhisperAiTranscriber;
 use App\Services\Transcription\WhisperTranscriber;
 
 test('fake drivers are used when configured', function () {
@@ -30,6 +31,12 @@ test('real drivers are used when configured with keys', function () {
 
     expect(app(Transcriber::class))->toBeInstanceOf(WhisperTranscriber::class)
         ->and(app(EsvClient::class))->toBeInstanceOf(HttpEsvClient::class);
+});
+
+test('a WhisperAI key uses the WhisperAI driver', function () {
+    config(['services.whisper.driver' => 'whisperai', 'services.whisper.key' => 'wai_test']);
+
+    expect(app(Transcriber::class))->toBeInstanceOf(WhisperAiTranscriber::class);
 });
 
 test('real drivers require a key', function (string $abstract, array $config) {
