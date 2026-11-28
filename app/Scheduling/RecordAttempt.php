@@ -5,6 +5,8 @@ namespace App\Scheduling;
 use App\Grading\GradedPassage;
 use App\Grading\GradedRecitation;
 use App\Grading\GradingSettings;
+use App\Grading\Meaning\MeaningCheck;
+use App\Grading\Meaning\MeaningResult;
 use App\Grading\WordDiff;
 use App\Models\Attempt;
 use App\Models\Passage;
@@ -23,10 +25,13 @@ class RecordAttempt
 {
     public function __construct(private Scheduler $scheduler) {}
 
-    public function forUnit(Unit $unit, GradedRecitation $result, GradingSettings $settings, string $targetText, string $transcript, ?CarbonInterface $at = null): Attempt
+    /**
+     * @param  MeaningResult|null  $meaning  Meaning mode's verdict on this unit.
+     */
+    public function forUnit(Unit $unit, GradedRecitation $result, GradingSettings $settings, string $targetText, string $transcript, ?CarbonInterface $at = null, ?MeaningResult $meaning = null): Attempt
     {
-        return DB::transaction(function () use ($unit, $result, $settings, $targetText, $transcript, $at) {
-            $attempt = $this->save($unit, $result, $settings, $targetText, $transcript, null, $at);
+        return DB::transaction(function () use ($unit, $result, $settings, $targetText, $transcript, $at, $meaning) {
+            $attempt = $this->save($unit, $result, $settings, $targetText, $transcript, null, $at, $meaning);
             $this->scheduler->record($unit, $result->grade, $at);
 
             return $attempt;
@@ -39,19 +44,20 @@ class RecordAttempt
      *
      * @param  list<Unit>  $units  In passage order, matching $result->units.
      * @param  list<string>  $unitTexts  In the same order.
+     * @param  MeaningCheck|null  $meaning  Meaning mode's verdicts, matching $result.
      */
-    public function forPassage(Passage $passage, array $units, GradedPassage $result, GradingSettings $settings, array $unitTexts, string $transcript, ?CarbonInterface $at = null): Attempt
+    public function forPassage(Passage $passage, array $units, GradedPassage $result, GradingSettings $settings, array $unitTexts, string $transcript, ?CarbonInterface $at = null, ?MeaningCheck $meaning = null): Attempt
     {
         if (count($units) !== count($result->units) || count($units) !== count($unitTexts)) {
             throw new InvalidArgumentException('Each unit in the passage needs its text and result.');
         }
 
-        return DB::transaction(function () use ($passage, $units, $result, $settings, $unitTexts, $transcript, $at) {
-            $parent = $this->save($passage, $result->passage, $settings, implode("\n", $unitTexts), $transcript, null, $at);
+        return DB::transaction(function () use ($passage, $units, $result, $settings, $unitTexts, $transcript, $at, $meaning) {
+            $parent = $this->save($passage, $result->passage, $settings, implode("\n", $unitTexts), $transcript, null, $at, $meaning?->passage);
             $this->scheduler->record($passage, $result->passage->grade, $at);
 
             foreach ($units as $index => $unit) {
-                $this->save($unit, $result->units[$index], $settings, $unitTexts[$index], null, $parent, $at);
+                $this->save($unit, $result->units[$index], $settings, $unitTexts[$index], null, $parent, $at, $meaning?->units[$index]);
                 $this->scheduler->record($unit, $result->units[$index]->grade, $at);
             }
 
@@ -59,7 +65,7 @@ class RecordAttempt
         });
     }
 
-    private function save(Unit|Passage $item, GradedRecitation $result, GradingSettings $settings, string $targetText, ?string $transcript, ?Attempt $parent, ?CarbonInterface $at): Attempt
+    private function save(Unit|Passage $item, GradedRecitation $result, GradingSettings $settings, string $targetText, ?string $transcript, ?Attempt $parent, ?CarbonInterface $at, ?MeaningResult $meaning = null): Attempt
     {
         return $item->attempts()->create([
             'user_id' => $item->user_id,
@@ -75,6 +81,7 @@ class RecordAttempt
             // The word diffs hold what's needed to show an ESV attempt (§4.3).
             'target_text' => $item->translation?->isEsv() === true ? null : $targetText,
             'word_diffs' => array_map($this->diffToArray(...), $result->diffs),
+            'meaning' => $meaning?->toArray(),
             'practiced_on' => PracticeDay::containing($at ?? now(), $item->user->timezone)->date,
         ]);
     }

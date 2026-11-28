@@ -32,11 +32,12 @@ use Illuminate\Support\Carbon;
  * @property string|null $transcript
  * @property string|null $target_text
  * @property list<array<string, mixed>> $word_diffs
+ * @property array<string, mixed>|null $meaning Meaning mode's verdict (§5.3).
  * @property string $practiced_on
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'parent_attempt_id', 'translation_id', 'strictness', 'threshold', 'accuracy', 'grade', 'errors', 'target_words', 'transcript', 'target_text', 'word_diffs', 'practiced_on'])]
+#[Fillable(['user_id', 'parent_attempt_id', 'translation_id', 'strictness', 'threshold', 'accuracy', 'grade', 'errors', 'target_words', 'transcript', 'target_text', 'word_diffs', 'meaning', 'practiced_on'])]
 class Attempt extends Model
 {
     /**
@@ -86,6 +87,7 @@ class Attempt extends Model
             'errors' => 'integer',
             'target_words' => 'integer',
             'word_diffs' => 'array',
+            'meaning' => 'array',
         ];
     }
 }

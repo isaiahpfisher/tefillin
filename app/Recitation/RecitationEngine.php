@@ -2,7 +2,9 @@
 
 namespace App\Recitation;
 
+use App\Enums\Strictness;
 use App\Grading\GradedPassage;
+use App\Grading\Meaning\SemanticVerseChecker;
 use App\Grading\Normalizer;
 use App\Grading\RecitationGrader;
 use App\Models\Attempt;
@@ -29,6 +31,7 @@ class RecitationEngine
         private SessionText $text,
         private RecordAttempt $recorder,
         private UsageQuota $quota,
+        private SemanticVerseChecker $meaning,
     ) {}
 
     /**
@@ -119,7 +122,13 @@ class RecitationEngine
 
         [$graded, $transcript, $units, $texts] = $this->gradeAudio($session, $audio);
 
-        return DB::transaction(function () use ($session, $graded, $transcript, $units, $texts) {
+        // Only the final grade checks meaning; live judgments stay word for word.
+        $meaning = $session->strictness === Strictness::Meaning
+            ? $this->meaning->check($graded, $texts, $session->hinted, $units[0]->translation?->code)
+            : null;
+        $graded = $meaning->graded ?? $graded;
+
+        return DB::transaction(function () use ($session, $graded, $transcript, $units, $texts, $meaning) {
             $current = RecitationSession::lockForUpdate()->findOrFail($session->id);
 
             if ($current->isCompleted()) {
@@ -130,9 +139,9 @@ class RecitationEngine
             $passage = $current->passage;
 
             $attempts = $passage !== null
-                ? [$this->recorder->forPassage($passage, $units, $graded, $settings, $texts, $transcript->text)]
+                ? [$this->recorder->forPassage($passage, $units, $graded, $settings, $texts, $transcript->text, meaning: $meaning)]
                 : array_map(
-                    fn (Unit $unit, int $index): Attempt => $this->recorder->forUnit($unit, $graded->units[$index], $settings, $texts[$index], $transcript->text),
+                    fn (Unit $unit, int $index): Attempt => $this->recorder->forUnit($unit, $graded->units[$index], $settings, $texts[$index], $transcript->text, meaning: $meaning?->units[$index]),
                     $units,
                     array_keys($units),
                 );
@@ -152,7 +161,7 @@ class RecitationEngine
     }
 
     /**
-     * @return array{GradedPassage, Transcript, list<Unit>, list<string>}
+     * @return array{GradedPassage, Transcript, list<Unit>, non-empty-list<string>}
      *
      * @throws TranscriptionFailed
      * @throws EsvRequestFailed

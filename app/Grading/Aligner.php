@@ -46,7 +46,7 @@ final class Aligner
      */
     public function align(array $target, array $spoken, Strictness $strictness): array
     {
-        $lenient = $strictness === Strictness::Standard;
+        $lenient = $strictness->isLenient();
         $free = array_map(fn (Token $t) => $lenient && self::isFunctionWord($t), $target);
         $freeSpoken = array_map(fn (Token $t) => $lenient && self::isFunctionWord($t), $spoken);
 

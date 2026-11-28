@@ -14,6 +14,12 @@ const strictnessLevels = [
         title: 'Verbatim',
         description: 'Every word counts.',
     },
+    {
+        value: 'meaning',
+        title: 'Meaning',
+        description:
+            'Graded like Standard first. If that fails, a recitation in your own words still passes when every part keeps its meaning. A missing name still fails, and a dropped “not” fails even when the other words match.',
+    },
 ];
 
 export function GradingFields({
@@ -53,6 +59,11 @@ export function GradingFields({
                         </span>
                     </label>
                 ))}
+                <p className="text-sm text-muted-foreground">
+                    Meaning checks run on this computer and need the meaning
+                    service running. Without it, recitations are graded word for
+                    word.
+                </p>
                 <InputError message={errors.strictness} />
             </fieldset>
 

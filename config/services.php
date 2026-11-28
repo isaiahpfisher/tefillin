@@ -59,6 +59,14 @@ return [
         'cache_store' => env('ESV_CACHE_STORE', 'file'),
     ],
 
+    // The local meaning service in meaning-service/ (§5.3). Without a URL,
+    // development uses a fake that passes every clause.
+    'meaning' => [
+        'driver' => env('MEANING_DRIVER', env('MEANING_BASE_URL') ? 'http' : 'fake'),
+        'base_url' => env('MEANING_BASE_URL', 'http://127.0.0.1:8765'),
+        'timeout' => (int) env('MEANING_TIMEOUT', 15),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

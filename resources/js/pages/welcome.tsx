@@ -56,6 +56,12 @@ const strictness = [
         errorsClass: 'text-word-wrong',
         body: "Every word counts. Restarting a line is still fine, because it isn't a memory error.",
     },
+    {
+        name: 'Meaning',
+        errors: '0 errors',
+        errorsClass: 'text-grade-easy',
+        body: 'Like Standard, and your own words pass too, as long as the meaning is the same. A dropped “not” or a missing name still fails.',
+    },
 ];
 
 export default function Welcome() {
@@ -163,7 +169,7 @@ export default function Welcome() {
                 </Band>
 
                 <Band title="Mark as hard as you want.">
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="grid gap-4 md:grid-cols-3">
                         {strictness.map(
                             ({ name: level, errors, errorsClass, body }) => (
                                 <div

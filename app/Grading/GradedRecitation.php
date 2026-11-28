@@ -40,6 +40,15 @@ final readonly class GradedRecitation
     }
 
     /**
+     * The same result with a different grade: a recitation that kept its
+     * meaning in Meaning mode (§5.3). Accuracy still shows the wording.
+     */
+    public function withGrade(Grade $grade): self
+    {
+        return new self($this->diffs, $this->targetWords, $this->errors, $this->accuracy, $grade);
+    }
+
+    /**
      * @return list<WordDiff>
      */
     public function withStatus(WordStatus $status): array

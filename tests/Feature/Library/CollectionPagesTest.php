@@ -136,7 +136,7 @@ test('settings can be changed within the allowed range', function () {
         ->and($fresh->threshold)->toBe(100);
 
     $this->patch(route('collections.update', $this->collection), ['name' => 'Renamed', 'strictness' => 'verbatim', 'threshold' => 49])->assertSessionHasErrors('threshold');
-    $this->patch(route('collections.update', $this->collection), ['name' => 'Renamed', 'strictness' => 'meaning', 'threshold' => 90])->assertSessionHasErrors('strictness');
+    $this->patch(route('collections.update', $this->collection), ['name' => 'Renamed', 'strictness' => 'paraphrase', 'threshold' => 90])->assertSessionHasErrors('strictness');
     $this->patch(route('collections.update', $this->collection), ['name' => '', 'strictness' => 'verbatim', 'threshold' => 90])->assertSessionHasErrors('name');
 });
 

@@ -2,6 +2,7 @@
 
 namespace App\Recitation;
 
+use App\Enums\Strictness;
 use App\Grading\GradingSettings;
 use App\Grading\GradingSettingsResolver;
 use App\Models\Collection;
@@ -27,10 +28,11 @@ class StartRecitation
 
     /**
      * @param  list<int>  $unitIds  Ignored when a passage is given.
+     * @param  Strictness|null  $strictness  Chosen on the practice screen for this session only.
      *
      * @throws QuotaExhausted
      */
-    public function __invoke(User $user, ?int $passageId, array $unitIds, ?int $collectionId): RecitationSession
+    public function __invoke(User $user, ?int $passageId, array $unitIds, ?int $collectionId, ?Strictness $strictness = null): RecitationSession
     {
         if ($this->quota->isExhausted($user)) {
             throw new QuotaExhausted('You’ve used today’s transcription allowance. It resets at 4:00 AM.');
@@ -44,9 +46,11 @@ class StartRecitation
 
         [$passage, $units] = $this->items($user, $passageId, $unitIds);
 
-        $settings = $passage !== null
-            ? $this->resolver->forPassage($passage, $collection)
-            : $this->strictestFor($units, $collection);
+        $settings = $this->settings($passage, $units, $collection);
+
+        if ($strictness !== null) {
+            $settings = new GradingSettings($strictness, $settings->threshold);
+        }
 
         $session = RecitationSession::create([
             'user_id' => $user->id,
@@ -110,6 +114,19 @@ class StartRecitation
         }
 
         return array_values($units->sortBy(fn (Unit $unit) => $unit->section_id !== null ? $unit->position : $unit->verse)->all());
+    }
+
+    /**
+     * The settings a session covering these items is graded with, before any
+     * override from the practice screen.
+     *
+     * @param  non-empty-list<Unit>  $units
+     */
+    public function settings(?Passage $passage, array $units, ?Collection $collection): GradingSettings
+    {
+        return $passage !== null
+            ? $this->resolver->forPassage($passage, $collection)
+            : $this->strictestFor($units, $collection);
     }
 
     /**

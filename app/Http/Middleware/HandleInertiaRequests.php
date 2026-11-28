@@ -42,7 +42,7 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'fakeServices' => array_values(array_filter(
-                ['whisper', 'esv'],
+                ['whisper', 'esv', 'meaning'],
                 fn (string $service) => config("services.{$service}.driver") === 'fake',
             )),
         ];

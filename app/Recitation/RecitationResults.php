@@ -60,6 +60,8 @@ class RecitationResults
             'errors' => $attempt->errors,
             'target_words' => $attempt->target_words,
             'words' => $attempt->word_diffs,
+            'strictness' => $attempt->strictness->value,
+            'meaning' => $attempt->meaning,
             'next_due_on' => $item instanceof Passage || $item instanceof Unit ? $item->reviewState?->due_on : null,
         ];
     }

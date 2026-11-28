@@ -99,7 +99,10 @@ export class RecitationRun {
 
     constructor(private options: Options) {}
 
-    async start(): Promise<void> {
+    /**
+     * @param strictness  Overrides the settings' strictness for this session only.
+     */
+    async start(strictness?: string): Promise<void> {
         if (this.state.phase !== 'ready') {
             return;
         }
@@ -134,7 +137,10 @@ export class RecitationRun {
 
         const reply = await this.post(
             RecitationController.store.url(),
-            JSON.stringify(this.options.target),
+            JSON.stringify({
+                ...this.options.target,
+                ...(strictness ? { strictness } : {}),
+            }),
         );
 
         if (this.disposed) {

@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Recitation;
 
+use App\Enums\Strictness;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StartRecitationRequest extends FormRequest
 {
@@ -19,6 +21,8 @@ class StartRecitationRequest extends FormRequest
             'unit_ids' => ['nullable', 'array', 'required_without:passage_id'],
             'unit_ids.*' => ['integer', 'distinct'],
             'collection_id' => ['nullable', 'integer'],
+            // Overrides the settings' strictness for this session only.
+            'strictness' => ['nullable', Rule::enum(Strictness::class)],
         ];
     }
 }

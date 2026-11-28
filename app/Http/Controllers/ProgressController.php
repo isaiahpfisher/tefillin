@@ -95,6 +95,7 @@ class ProgressController extends Controller
             'threshold' => $attempt->threshold,
             'transcript' => $attempt->transcript,
             'words' => $attempt->word_diffs,
+            'meaning' => $attempt->meaning,
         ])->all());
     }
 

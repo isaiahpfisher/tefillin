@@ -3,8 +3,10 @@ import { Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
 import { IndexCard } from '@/components/index-card';
+import { strictnessLabels } from '@/components/meaning-note';
 import { LiveWords } from '@/components/recitation-words';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,6 +24,7 @@ type Props = {
     target: RecitationTarget;
     is_esv: boolean;
     translation: string | null;
+    strictness: string;
     usage: { exhausted: boolean };
     preferences: RecitationPreferences;
     autostart: boolean;
@@ -43,6 +46,7 @@ export default function Recite({
     target,
     is_esv,
     translation,
+    strictness,
     usage,
     preferences,
     autostart,
@@ -52,6 +56,9 @@ export default function Recite({
     const [fakeTranscript, setFakeTranscript] = useState('');
     const fakeTranscriptRef = useRef('');
     const run = useRef<RecitationRun | null>(null);
+    // Meaning mode can be switched for this session only (§5.3).
+    const [checkMeaning, setCheckMeaning] = useState(strictness === 'meaning');
+    const strictnessOverride = useRef<string | undefined>(undefined);
     const online = useSyncExternalStore(
         subscribeToOnline,
         () => navigator.onLine,
@@ -61,6 +68,14 @@ export default function Recite({
     useEffect(() => {
         fakeTranscriptRef.current = fakeTranscript;
     }, [fakeTranscript]);
+
+    useEffect(() => {
+        if (checkMeaning === (strictness === 'meaning')) {
+            strictnessOverride.current = undefined;
+        } else {
+            strictnessOverride.current = checkMeaning ? 'meaning' : 'standard';
+        }
+    }, [checkMeaning, strictness]);
 
     useEffect(() => {
         const current = new RecitationRun({
@@ -106,7 +121,7 @@ export default function Recite({
                 if (run.current && listening) {
                     run.current.end();
                 } else if (run.current && canStart) {
-                    void run.current.start();
+                    void run.current.start(strictnessOverride.current);
                 }
             } else if (event.key.toLowerCase() === 'h' && listening) {
                 void run.current?.hint();
@@ -130,8 +145,10 @@ export default function Recite({
                     footer={
                         state.settings && (
                             <span>
-                                <span className="capitalize">
-                                    {state.settings.strictness}
+                                <span>
+                                    {strictnessLabels[
+                                        state.settings.strictness
+                                    ] ?? state.settings.strictness}
                                 </span>{' '}
                                 · {state.settings.threshold}% to pass
                             </span>
@@ -236,7 +253,11 @@ export default function Recite({
                             type="button"
                             size="lg"
                             disabled={!canStart}
-                            onClick={() => void run.current?.start()}
+                            onClick={() =>
+                                void run.current?.start(
+                                    strictnessOverride.current,
+                                )
+                            }
                         >
                             {phase === 'starting' ? <Spinner /> : <Mic />}
                             Start
@@ -263,6 +284,32 @@ export default function Recite({
                         </Button>
                     )}
                 </div>
+
+                {phase === 'ready' && (
+                    <div className="flex items-start gap-3 text-sm">
+                        <Checkbox
+                            id="check-meaning"
+                            checked={checkMeaning}
+                            onCheckedChange={(checked) =>
+                                setCheckMeaning(checked === true)
+                            }
+                            className="mt-0.5"
+                        />
+                        <Label
+                            htmlFor="check-meaning"
+                            className="block leading-snug font-normal"
+                        >
+                            <span className="font-medium">Check meaning</span>
+                            <span className="block text-muted-foreground">
+                                {checkMeaning
+                                    ? 'Your own words pass if every part keeps its meaning.'
+                                    : 'Graded word for word.'}{' '}
+                                For this recitation only; change the default in
+                                practice settings.
+                            </span>
+                        </Label>
+                    </div>
+                )}
 
                 <p className="text-sm text-muted-foreground">
                     {!online && 'No connection. '}

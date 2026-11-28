@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Strictness;
 use App\Http\Requests\Recitation\RecitationAudioRequest;
 use App\Http\Requests\Recitation\StartRecitationRequest;
 use App\Models\RecitationSession;
@@ -39,7 +40,9 @@ class RecitationController extends Controller
         $passageId = $request->integer('passage') ?: null;
         $collectionId = $request->integer('collection') ?: null;
 
-        abort_if($collectionId !== null && ! $user->collections()->whereKey($collectionId)->exists(), 404);
+        $collection = $collectionId === null ? null : $user->collections()->whereKey($collectionId)->first();
+
+        abort_if($collectionId !== null && $collection === null, 404);
 
         /** @var list<int> $unitIds */
         $unitIds = array_values(array_map(intval(...), array_filter((array) $request->query('units'), is_numeric(...))));
@@ -66,6 +69,8 @@ class RecitationController extends Controller
             ],
             'is_esv' => $units[0]->translation?->isEsv() === true,
             'translation' => $units[0]->translation?->code,
+            // What the session will use unless Meaning mode is switched for it.
+            'strictness' => $start->settings($passage, $units, $collection)->strictness->value,
             'usage' => $quota->summary($user),
             'preferences' => [
                 'live_feedback' => $user->live_feedback,
@@ -100,9 +105,10 @@ class RecitationController extends Controller
         $unitIds = $request->array('unit_ids');
         $passageId = $request->integer('passage_id') ?: null;
         $collectionId = $request->integer('collection_id') ?: null;
+        $strictness = $request->enum('strictness', Strictness::class);
 
         try {
-            $session = $start($user, $passageId, $unitIds, $collectionId);
+            $session = $start($user, $passageId, $unitIds, $collectionId, $strictness);
         } catch (QuotaExhausted $e) {
             return response()->json(['error' => 'quota_exhausted', 'message' => $e->getMessage(), 'usage' => $quota->summary($user)], 403);
         } catch (EsvRequestFailed) {

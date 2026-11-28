@@ -66,7 +66,7 @@ final class Normalizer
 
             ['display' => $display, 'lower' => $lower] = $raw[$i];
 
-            if ($strictness === Strictness::Standard && isset(self::CONTRACTIONS[$lower])) {
+            if ($strictness->isLenient() && isset(self::CONTRACTIONS[$lower])) {
                 [$first, $second] = self::CONTRACTIONS[$lower];
                 $tokens[] = new Token($display, $first, self::canonical($first));
                 $tokens[] = new Token('', $second, self::canonical($second));

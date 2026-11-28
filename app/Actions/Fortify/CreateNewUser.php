@@ -4,6 +4,7 @@ namespace App\Actions\Fortify;
 
 use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
+use App\Enums\Strictness;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
@@ -29,6 +30,7 @@ class CreateNewUser implements CreatesNewUsers
             'email' => $input['email'],
             'timezone' => $this->detectedTimezone($input['timezone'] ?? null),
             'password' => $input['password'],
+            'strictness' => Strictness::tryFrom(config()->string('tefillin.default_strictness')) ?? Strictness::Standard,
         ]);
     }
 

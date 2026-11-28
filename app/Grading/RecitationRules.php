@@ -36,7 +36,7 @@ final class RecitationRules
      */
     public function apply(array $alignment, array $target, array $spoken, Strictness $strictness, ?Book $book = null): array
     {
-        $lenient = $strictness === Strictness::Standard;
+        $lenient = $strictness->isLenient();
         $diffs = [];
         $position = 0;
         $count = count($alignment);

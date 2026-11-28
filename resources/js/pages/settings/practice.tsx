@@ -20,7 +20,7 @@ type Props = {
     translations: { id: number; code: string; name: string }[];
     settings: {
         default_translation_id: number | null;
-        strictness: 'verbatim' | 'standard';
+        strictness: 'verbatim' | 'standard' | 'meaning';
         threshold: number;
         live_feedback: boolean;
         auto_end_seconds: number;

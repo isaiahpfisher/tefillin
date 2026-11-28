@@ -16,7 +16,7 @@ Tefillin is a web app for memorizing Scripture and other texts by reciting them 
 ### 1.2 Non-goals (v1)
 
 - Teaching or learning mode. Users come to Tefillin when they're ready to test themselves.
-- Meaning-level (semantic/paraphrase) grading.
+- Cloud or paid language models for grading. Meaning mode (§5.3) runs locally.
 - Commercial distribution.
 - Native mobile or desktop apps. The web app is responsive and works in mobile browsers, but there are no store apps.
 - Offline use.
@@ -188,11 +188,20 @@ Because grades cannot be overridden, these rules carry significant weight. The s
 
 ### 5.3 Strictness levels
 
-| Level        | Behavior                                                                                                                               | v1             |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| **Verbatim** | Every word counts.                                                                                                                     | ✅             |
-| **Standard** | Function words (list below) may be dropped, swapped for one another, or inserted without penalty. Contractions match their expansions. | ✅             |
-| **Meaning**  | Paraphrase passes if meaning is preserved. Requires a separate model; pass/fail per clause.                                            | Deferred (§14) |
+| Level        | Behavior                                                                                                                               | v1  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | --- |
+| **Verbatim** | Every word counts.                                                                                                                     | ✅  |
+| **Standard** | Function words (list below) may be dropped, swapped for one another, or inserted without penalty. Contractions match their expansions. | ✅  |
+| **Meaning**  | Graded as Standard first. If that fails, a paraphrase passes if every clause keeps its meaning (below). Optional; off by default.      | ✅  |
+
+**Meaning mode.** Runs only on the final grade, never on live feedback. Each unit graded below the threshold is split into clauses at punctuation (a clause shorter than three words joins its neighbour). Each clause then either:
+
+- is close to word perfect (at least 90% of its words right), and passes as is; or
+- passes the guard checks and scores at least the translation's threshold for meaning.
+
+The guard checks catch what a meaning model can miss: no hinted word in the clause; at least half of the unit's meaningful words said; the same negation (_not, no, never, nor, neither, none, nothing…_), said in the clause or the one next to it; and every name in the unit said. The meaning score comes from an entailment (NLI) model run locally by `meaning-service/` (sentence-transformers): the chance that either text implies the other, times the chance that neither contradicts it. It is computed after archaic English is modernized on both sides (_thou knowest_ → _you know_; list in `resources/data/archaic.php`). Moved words count where they were said (_have I not_ for _have not I_). Entailment scores land near 0 or 1, so the threshold matters little; the default is 0.85, and each translation can have its own; `php artisan meaning:calibrate` tunes them against labelled recitations.
+
+A unit whose clauses all pass is graded **Good**, whatever its accuracy, and the accuracy still shows the wording. A unit that passed on its words with mistakes is still checked for negation: one that dropped or added a _not_ (_should perish_ for _should not perish_) is graded **Again**, and so is its passage. A passage that failed is graded Good once every unit passes in order. A skipped or out-of-order unit is never excused. If the meaning service can't be reached, the word grade stands and the results say so. The verdict, clause by clause, is stored with the attempt (§8.1).
 
 **Standard-mode function words (fixed list):**
 
@@ -390,49 +399,49 @@ Configurable: **on** or **off**.
 
 ## 10. Settings
 
-| Setting                                | Scope                          | Default               |
-| -------------------------------------- | ------------------------------ | --------------------- |
-| Default translation                    | Global                         | —                     |
-| Strictness level (Verbatim / Standard) | Global default; per collection | Standard              |
-| Accuracy threshold                     | Global default; per collection | 95%                   |
-| Live feedback on/off                   | Global                         | On                    |
-| Time zone                              | Account                        | Detected from browser |
-| Auto-end silence (advanced)            | Global                         | 2 s (range 1–5 s)     |
-| Stall prompt (advanced)                | Global                         | 15 s (range 10–60 s)  |
+| Setting                                          | Scope                                                              | Default                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------- |
+| Default translation                              | Global                                                             | —                                        |
+| Strictness level (Verbatim / Standard / Meaning) | Global default; per collection; per session on the practice screen | Standard (`TEFILLIN_DEFAULT_STRICTNESS`) |
+| Accuracy threshold                               | Global default; per collection                                     | 95%                                      |
+| Live feedback on/off                             | Global                                                             | On                                       |
+| Time zone                                        | Account                                                            | Detected from browser                    |
+| Auto-end silence (advanced)                      | Global                                                             | 2 s (range 1–5 s)                        |
+| Stall prompt (advanced)                          | Global                                                             | 15 s (range 10–60 s)                     |
 
 ---
 
 ## 11. Decisions log
 
-| #   | Topic                   | Decision                                                                                                                      |
-| --- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Platform                | Web app: Laravel backend, React + shadcn/ui frontend; responsive; non-commercial                                              |
-| 2   | Speech                  | Whisper via hosted API, proxied through our server with our key; per-user daily quota; failed transcriptions are never graded |
-| 3   | Scheduling unit         | Hybrid: units scheduled individually; passages have own schedule                                                              |
-| 4   | Custom text structure   | Document → section → unit; prompt + recitation text; editable auto-split                                                      |
-| 5   | Strictness              | Verbatim + Standard in v1; threshold slider; per-collection; Meaning deferred                                                 |
-| 6   | Grading authority       | Automatic, accuracy-only, no user override; FSRS                                                                              |
-| 7   | Grade bands             | Relative to threshold; no special case for short units                                                                        |
-| 8   | Learning phase          | None; first recitation sets initial interval                                                                                  |
-| 9   | Practice flow           | Due-today home screen grouped into runs; free practice; every recitation counts; no lead-in                                   |
-| 10  | Passage reviews         | Own FSRS schedule; skipped/out-of-order verse handling                                                                        |
-| 11  | Self-corrections        | Restarts forgiven; corrections error only in Verbatim; insertions are errors                                                  |
-| 12  | Live display            | Judgment only; never reveals target                                                                                           |
-| 13  | Session control         | Start key; auto-end with manual fallback; stall prompt; hints count as missed                                                 |
-| 14  | Translations            | One translation per unit; separate histories                                                                                  |
-| 15  | ESV                     | Fetched server-side via API with our key; not stored in the library; attempts keep transcript and word diff                   |
-| 15a | Session size            | Max one chapter per session                                                                                                   |
-| 16  | History                 | Per-attempt record, no audio; trouble words                                                                                   |
-| 17  | Library                 | Reference-string + browse adding; collections; strictest-wins in due queue                                                    |
-| 18  | Accounts & storage      | Email/password accounts, open registration, no email verification; server database; works across devices; JSON export/import  |
-| 19  | Custom text input       | Paste / .txt / .md; edits keep schedule with optional reset                                                                   |
-| 20  | Reference recitation    | Not recited; aligner ignores it if spoken; reference-recall mode is future work                                               |
-| 21  | Standard function words | Fixed list: a, an, the, and, but, or, so, of, that                                                                            |
-| 22  | Homophones              | Server-maintained list: CMU-dictionary-generated + curated biblical additions                                                 |
-| 23  | Timings                 | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                                                              |
-| 24  | Streak / day            | One graded recitation counts; day rolls over at 4:00 AM in the user's time zone                                               |
-| 25  | Grading location        | Server-authoritative; target text never sent to the browser during a recitation                                               |
-| 26  | Visual design           | "Index Card": ruled memory cards marked in red pencil; handwriting only on score marks and corrections; light and dark themes |
+| #   | Topic                   | Decision                                                                                                                              |
+| --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Platform                | Web app: Laravel backend, React + shadcn/ui frontend; responsive; non-commercial                                                      |
+| 2   | Speech                  | Whisper via hosted API, proxied through our server with our key; per-user daily quota; failed transcriptions are never graded         |
+| 3   | Scheduling unit         | Hybrid: units scheduled individually; passages have own schedule                                                                      |
+| 4   | Custom text structure   | Document → section → unit; prompt + recitation text; editable auto-split                                                              |
+| 5   | Strictness              | Verbatim, Standard, and Meaning (local entailment check + guard checks); threshold slider; per-collection; per-session Meaning toggle |
+| 6   | Grading authority       | Automatic, accuracy-only, no user override; FSRS                                                                                      |
+| 7   | Grade bands             | Relative to threshold; no special case for short units                                                                                |
+| 8   | Learning phase          | None; first recitation sets initial interval                                                                                          |
+| 9   | Practice flow           | Due-today home screen grouped into runs; free practice; every recitation counts; no lead-in                                           |
+| 10  | Passage reviews         | Own FSRS schedule; skipped/out-of-order verse handling                                                                                |
+| 11  | Self-corrections        | Restarts forgiven; corrections error only in Verbatim; insertions are errors                                                          |
+| 12  | Live display            | Judgment only; never reveals target                                                                                                   |
+| 13  | Session control         | Start key; auto-end with manual fallback; stall prompt; hints count as missed                                                         |
+| 14  | Translations            | One translation per unit; separate histories                                                                                          |
+| 15  | ESV                     | Fetched server-side via API with our key; not stored in the library; attempts keep transcript and word diff                           |
+| 15a | Session size            | Max one chapter per session                                                                                                           |
+| 16  | History                 | Per-attempt record, no audio; trouble words                                                                                           |
+| 17  | Library                 | Reference-string + browse adding; collections; strictest-wins in due queue                                                            |
+| 18  | Accounts & storage      | Email/password accounts, open registration, no email verification; server database; works across devices; JSON export/import          |
+| 19  | Custom text input       | Paste / .txt / .md; edits keep schedule with optional reset                                                                           |
+| 20  | Reference recitation    | Not recited; aligner ignores it if spoken; reference-recall mode is future work                                                       |
+| 21  | Standard function words | Fixed list: a, an, the, and, but, or, so, of, that                                                                                    |
+| 22  | Homophones              | Server-maintained list: CMU-dictionary-generated + curated biblical additions                                                         |
+| 23  | Timings                 | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                                                                      |
+| 24  | Streak / day            | One graded recitation counts; day rolls over at 4:00 AM in the user's time zone                                                       |
+| 25  | Grading location        | Server-authoritative; target text never sent to the browser during a recitation                                                       |
+| 26  | Visual design           | "Index Card": ruled memory cards marked in red pencil; handwriting only on score marks and corrections; light and dark themes         |
 
 ---
 
@@ -458,11 +467,11 @@ Configurable: **on** or **off**.
 | Homophone list?                | Server-maintained: CMU-dictionary-generated + curated biblical additions         | §5.2       |
 | Timing values?                 | Auto-end 2 s, stall prompt 15 s; adjustable in advanced settings                 | §6.4       |
 | Streak definition?             | One graded recitation per day; day rolls over at 4:00 AM in the user's time zone | §8.2, §9.3 |
-| Meaning mode?                  | Deferred to a later release                                                      | §14        |
+| Meaning mode?                  | Yes, optional: local entailment check per clause, with guard checks              | §5.3       |
 | Invites or email verification? | Neither; registration is open and accounts are usable immediately                | §9.1, §12  |
 
 ## 14. Future work
 
-- **Meaning mode.** Semantic grading where paraphrase passes. Likely approach: split the unit into clauses, have a language model judge whether each recited clause preserves the meaning of its target, and grade by the share of clauses passed. Requires its own tuning set and consistency testing before release.
+- **Meaning mode tuning.** Grow the labelled calibration sets with real recitations (`meaning:calibrate --export`), and use the larger `cross-encoder/nli-deberta-v3-large` if accuracy falls short.
 - **Reference recall.** A reverse mode: the text is shown (or partially shown) and the user names the reference.
 - **Native mobile apps**, if mobile-browser recitation proves limiting.

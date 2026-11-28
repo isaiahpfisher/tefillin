@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Grading\Meaning\FakeSimilarityScorer;
+use App\Grading\Meaning\HttpSimilarityScorer;
+use App\Grading\Meaning\SimilarityScorer;
 use App\Models\Document;
 use App\Models\Passage;
 use App\Models\Unit;
@@ -16,6 +19,7 @@ use App\Services\Transcription\WhisperTranscriber;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Foundation\DevCommands;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +53,34 @@ class AppServiceProvider extends ServiceProvider
             'passage' => Passage::class,
             'document' => Document::class,
         ]);
+
+        $this->registerDevCommands();
+    }
+
+    /**
+     * Start the meaning service with `composer dev` when Meaning mode uses it and
+     * its virtual environment is set up (meaning-service/README.md).
+     */
+    protected function registerDevCommands(): void
+    {
+        if (! $this->app->runningInConsole() || config('services.meaning.driver') !== 'http') {
+            return;
+        }
+
+        $python = PHP_OS_FAMILY === 'Windows'
+            ? 'meaning-service\\.venv\\Scripts\\python.exe'
+            : 'meaning-service/.venv/bin/python';
+
+        if (! is_file(base_path($python))) {
+            return;
+        }
+
+        $url = parse_url(config()->string('services.meaning.base_url'));
+        $host = $url['host'] ?? '127.0.0.1';
+        $port = $url['port'] ?? 8765;
+
+        // Relative paths, as the dev runner quotes each command and the project path may contain spaces.
+        DevCommands::register("{$python} -m uvicorn app:app --app-dir meaning-service --host {$host} --port {$port}", 'meaning')->green();
     }
 
     /**
@@ -93,6 +125,15 @@ class AppServiceProvider extends ServiceProvider
             ),
             'fake' => $this->guardFake('esv', new FakeEsvClient),
             default => throw new InvalidArgumentException('Unsupported ESV driver ['.config('services.esv.driver').'].'),
+        });
+
+        $this->app->singleton(SimilarityScorer::class, fn (): SimilarityScorer => match (config('services.meaning.driver')) {
+            'http' => new HttpSimilarityScorer(
+                config()->string('services.meaning.base_url'),
+                config()->integer('services.meaning.timeout'),
+            ),
+            'fake' => $this->guardFake('meaning', new FakeSimilarityScorer),
+            default => throw new InvalidArgumentException('Unsupported meaning driver ['.config('services.meaning.driver').'].'),
         });
     }
 

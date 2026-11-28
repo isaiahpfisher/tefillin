@@ -3,6 +3,14 @@ import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
 import type { Grade } from '@/components/grade-badge';
 import { IndexCard } from '@/components/index-card';
+import {
+    MeaningNote,
+    MeaningStamp,
+    passedClauses,
+    passedOnMeaning,
+    strictnessLabels,
+} from '@/components/meaning-note';
+import type { Meaning } from '@/components/meaning-note';
 import { ResultWords } from '@/components/recitation-words';
 import type { DiffWord } from '@/components/recitation-words';
 import { Button } from '@/components/ui/button';
@@ -19,6 +27,8 @@ type Attempt = {
     target_words: number;
     words: DiffWord[];
     next_due_on: string | null;
+    strictness: string;
+    meaning: Meaning | null;
 };
 
 type UnitAttempt = Attempt & { skipped: boolean; out_of_order: boolean };
@@ -57,7 +67,8 @@ export default function Results({
                             <span
                                 className={cn(
                                     'font-pencil text-3xl leading-none',
-                                    passage.errors === 0
+                                    passage.errors === 0 ||
+                                        passedOnMeaning(passage.meaning)
                                         ? 'text-grade-easy'
                                         : 'text-word-wrong',
                                 )}
@@ -65,8 +76,12 @@ export default function Results({
                                 {score(passage)}
                             </span>
                         </div>
-                        <div className="mt-3">
+                        <div className="mt-3 space-y-2">
                             <Summary attempt={passage} />
+                            <MeaningNote
+                                meaning={passage.meaning}
+                                words={passage.words}
+                            />
                         </div>
                     </section>
                 )}
@@ -90,11 +105,21 @@ export default function Results({
                                 .filter(Boolean)
                                 .join(' · ')}
                             score={score(unit)}
-                            perfect={unit.errors === 0}
+                            perfect={
+                                unit.errors === 0 ||
+                                passedOnMeaning(unit.meaning)
+                            }
                             footer={<Summary attempt={unit} />}
                         >
-                            <ResultWords words={unit.words} />
+                            <ResultWords
+                                words={unit.words}
+                                paraphrased={passedClauses(unit.meaning)}
+                            />
                         </IndexCard>
+                        <MeaningNote
+                            meaning={unit.meaning}
+                            words={unit.words}
+                        />
                     </div>
                 ))}
 
@@ -119,8 +144,10 @@ function Summary({ attempt }: { attempt: Attempt }) {
     return (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2 font-reference text-sm text-muted-foreground">
             <GradeBadge grade={attempt.grade} />
+            <MeaningStamp meaning={attempt.meaning} />
             <span>
-                {attempt.accuracy}% · {nextDue(attempt.next_due_on)}
+                {attempt.accuracy}% · {nextDue(attempt.next_due_on)} ·{' '}
+                {strictnessLabels[attempt.strictness] ?? attempt.strictness}
             </span>
         </span>
     );

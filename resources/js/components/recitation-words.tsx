@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 
 export type DiffWord = {
     status: 'correct' | 'missing' | 'substituted' | 'inserted' | 'hinted';
+    target_index?: number | null;
     target: string | null;
     spoken: string | null;
     counts: boolean;
@@ -44,8 +45,22 @@ const LONGEST_CIRCLED_RUN = 2;
 const isCountedMiss = (word: DiffWord) =>
     word.status === 'missing' && word.counts && Boolean(word.target);
 
-// After reciting: the full text, marked up (§6.5).
-export function ResultWords({ words }: { words: DiffWord[] }) {
+// After reciting: the full text, marked up (§6.5). Clauses that passed on
+// meaning (§5.3) are underlined.
+export function ResultWords({
+    words,
+    paraphrased = [],
+}: {
+    words: DiffWord[];
+    paraphrased?: Array<[number, number]>;
+}) {
+    const isParaphrased = (word: DiffWord) =>
+        word.target_index != null &&
+        paraphrased.some(
+            ([start, end]) =>
+                word.target_index! >= start && word.target_index! < end,
+        );
+
     const groups: DiffWord[][] = [];
 
     words.forEach((word) => {
@@ -70,7 +85,14 @@ export function ResultWords({ words }: { words: DiffWord[] }) {
                 ) : (
                     group.map((word, wordIndex) => (
                         <span key={`${index}-${wordIndex}`}>
-                            <ResultWord word={word} />{' '}
+                            <span
+                                className={cn(
+                                    isParaphrased(word) &&
+                                        'underline decoration-grade-easy decoration-2 underline-offset-4',
+                                )}
+                            >
+                                <ResultWord word={word} />
+                            </span>{' '}
                         </span>
                     ))
                 ),

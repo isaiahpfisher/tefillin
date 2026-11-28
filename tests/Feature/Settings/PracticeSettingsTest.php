@@ -103,9 +103,15 @@ test('values outside their range are rejected', function (string $field, mixed $
     'auto-end too long' => ['auto_end_seconds', 6],
     'stall too short' => ['stall_seconds', 9],
     'stall too long' => ['stall_seconds', 61],
-    'unknown strictness' => ['strictness', 'meaning'],
+    'unknown strictness' => ['strictness', 'paraphrase'],
     'unknown translation' => ['default_translation_id', 999],
 ]);
+
+test('Meaning mode can be chosen', function () {
+    $this->patch(route('practice.update'), practiceForm(['strictness' => 'meaning']))->assertSessionHasNoErrors();
+
+    expect($this->user->fresh()->strictness)->toBe(Strictness::Meaning);
+});
 
 test('the range limits themselves are accepted', function () {
     $this->patch(route('practice.update'), practiceForm(['threshold' => 50, 'auto_end_seconds' => 1, 'stall_seconds' => 60]))->assertSessionHasNoErrors();

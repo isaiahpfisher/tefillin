@@ -3,6 +3,12 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
 import type { Grade } from '@/components/grade-badge';
+import {
+    MeaningNote,
+    MeaningStamp,
+    passedClauses,
+} from '@/components/meaning-note';
+import type { Meaning } from '@/components/meaning-note';
 import { ResultWords } from '@/components/recitation-words';
 import type { DiffWord } from '@/components/recitation-words';
 import { Button } from '@/components/ui/button';
@@ -32,6 +38,7 @@ type Attempt = {
     threshold: number;
     transcript: string | null;
     words: DiffWord[];
+    meaning: Meaning | null;
 };
 
 type TroubleWord = { word: string; attempts: number; said: string | null };
@@ -199,13 +206,21 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                     </span>
                     <span className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
                         {attempt.accuracy}%
+                        <MeaningStamp meaning={attempt.meaning} />
                         <GradeBadge grade={attempt.grade} />
                     </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="space-y-3 border-t px-4 py-4">
                     <p className="ruled-lines font-scripture text-xl/[2.7rem]">
-                        <ResultWords words={attempt.words} />
+                        <ResultWords
+                            words={attempt.words}
+                            paraphrased={passedClauses(attempt.meaning)}
+                        />
                     </p>
+                    <MeaningNote
+                        meaning={attempt.meaning}
+                        words={attempt.words}
+                    />
                     <p className="text-sm text-muted-foreground">
                         <span className="capitalize">{attempt.strictness}</span>{' '}
                         · {attempt.threshold}% to pass ·{' '}
