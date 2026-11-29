@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Recitation\LiveTranscriptRequest;
 use App\Enums\Strictness;
 use App\Http\Requests\Recitation\RecitationAudioRequest;
 use App\Http\Requests\Recitation\StartRecitationRequest;
@@ -28,14 +29,12 @@ use Inertia\Response;
  * JSON API for the recitation screen. Until a session is finished, responses
  * must never contain the target text, apart from hinted words (§1.4).
  */
-class RecitationController extends Controller
-{
+class RecitationController extends Controller {
     /**
      * The screen before recording starts. No session exists until Start is
      * pressed, so opening this page uses nothing and fetches no ESV text.
      */
-    public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response
-    {
+    public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response {
         $user = $request->user();
         $passageId = $request->integer('passage') ?: null;
         $collectionId = $request->integer('collection') ?: null;
@@ -64,7 +63,7 @@ class RecitationController extends Controller
             'target' => [
                 ...($passage !== null
                     ? ['passage_id' => $passage->id]
-                    : ['unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units)]),
+                    : ['unit_ids' => array_map(fn(Unit $unit) => $unit->id, $units)]),
                 ...($collectionId !== null ? ['collection_id' => $collectionId] : []),
             ],
             'is_esv' => $units[0]->translation?->isEsv() === true,
@@ -82,8 +81,7 @@ class RecitationController extends Controller
         ]);
     }
 
-    public function show(Request $request, RecitationSession $session, RecitationResults $results): Response
-    {
+    public function show(Request $request, RecitationSession $session, RecitationResults $results): Response {
         abort_unless($session->isCompleted(), 404);
 
         return Inertia::render('recitations/results', [
@@ -97,8 +95,7 @@ class RecitationController extends Controller
         ]);
     }
 
-    public function store(StartRecitationRequest $request, StartRecitation $start, UsageQuota $quota): JsonResponse
-    {
+    public function store(StartRecitationRequest $request, StartRecitation $start, UsageQuota $quota): JsonResponse {
         $user = $request->user();
 
         /** @var list<int> $unitIds */
@@ -120,15 +117,14 @@ class RecitationController extends Controller
         return response()->json([
             'id' => $session->id,
             'title' => RecitationPrompts::title($units, $session->passage),
-            'prompts' => array_map(fn (Unit $unit) => ['unit_id' => $unit->id, 'prompt' => RecitationPrompts::forUnit($unit)], $units),
+            'prompts' => array_map(fn(Unit $unit) => ['unit_id' => $unit->id, 'prompt' => RecitationPrompts::forUnit($unit)], $units),
             'is_esv' => $units[0]->translation?->isEsv() === true,
             'strictness' => $session->strictness->value,
             'threshold' => $session->threshold,
         ], 201);
     }
 
-    public function hint(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse
-    {
+    public function hint(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse {
         if ($session->isCompleted()) {
             return $this->alreadyFinished();
         }
@@ -142,27 +138,36 @@ class RecitationController extends Controller
         }
     }
 
-    public function live(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse
-    {
+    /**
+     * Where the browser streams live audio (§5.9). A null URL means the fake
+     * transcriber is in use, and the browser sends its typed transcript instead.
+     */
+    public function stream(RecitationSession $session, Transcriber $transcriber): JsonResponse {
         if ($session->isCompleted()) {
             return $this->alreadyFinished();
         }
 
-        $audio = $this->audio($request);
-        abort_if($audio === null, 422);
+        try {
+            return response()->json(['url' => $transcriber->streamUrl()]);
+        } catch (TranscriptionFailed) {
+            return $this->unavailable('live_unavailable', 'Live feedback is paused.');
+        }
+    }
 
-        $this->useFakeTranscript($request, $transcriber);
+    public function live(LiveTranscriptRequest $request, RecitationSession $session, RecitationEngine $engine): JsonResponse {
+        if ($session->isCompleted()) {
+            return $this->alreadyFinished();
+        }
 
         try {
-            return response()->json($engine->live($session, $audio));
-        } catch (TranscriptionFailed|EsvRequestFailed) {
+            return response()->json($engine->live($session, $request->string('transcript')->toString()));
+        } catch (EsvRequestFailed) {
             // The browser keeps recording and pauses the live display (§5.9).
             return $this->unavailable('live_unavailable', 'Live feedback is paused.');
         }
     }
 
-    public function finish(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, RecitationResults $results, Transcriber $transcriber): JsonResponse
-    {
+    public function finish(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, RecitationResults $results, Transcriber $transcriber): JsonResponse {
         $audio = $this->audio($request);
         abort_if($audio === null, 422);
 
@@ -170,7 +175,7 @@ class RecitationController extends Controller
 
         try {
             $finished = $engine->finish($session, $audio);
-        } catch (TranscriptionFailed|EsvRequestFailed) {
+        } catch (TranscriptionFailed | EsvRequestFailed) {
             // Never graded; the browser still has the recording to resubmit (§5.9).
             return $this->unavailable('transcription_failed', 'We couldn’t process your recitation. Your recording is safe, so please try again.');
         }
@@ -182,27 +187,23 @@ class RecitationController extends Controller
      * Without a Whisper key, lets development pretend what was said. The fake
      * refuses to run in production, so this does nothing for a real transcriber.
      */
-    private function useFakeTranscript(RecitationAudioRequest $request, Transcriber $transcriber): void
-    {
+    private function useFakeTranscript(RecitationAudioRequest $request, Transcriber $transcriber): void {
         if ($transcriber instanceof FakeTranscriber && $request->filled('fake_transcript')) {
             $transcriber->push($request->string('fake_transcript')->toString());
         }
     }
 
-    private function audio(RecitationAudioRequest $request): ?UploadedFile
-    {
+    private function audio(RecitationAudioRequest $request): ?UploadedFile {
         $audio = $request->file('audio');
 
         return $audio instanceof UploadedFile ? $audio : null;
     }
 
-    private function alreadyFinished(): JsonResponse
-    {
+    private function alreadyFinished(): JsonResponse {
         return response()->json(['error' => 'already_finished', 'message' => 'This recitation has finished.'], 409);
     }
 
-    private function unavailable(string $error, string $message): JsonResponse
-    {
+    private function unavailable(string $error, string $message): JsonResponse {
         return response()->json(['error' => $error, 'message' => $message], 503);
     }
 }

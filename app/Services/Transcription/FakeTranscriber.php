@@ -59,6 +59,14 @@ class FakeTranscriber implements Transcriber
     }
 
     /**
+     * There's no fake stream; the browser sends the typed transcript instead.
+     */
+    public function streamUrl(): ?string
+    {
+        return null;
+    }
+
+    /**
      * @return list<array{file: string, vocabulary: list<string>}>
      */
     public function calls(): array

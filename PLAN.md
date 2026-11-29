@@ -83,7 +83,7 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 
 - [x] **6.1 Start session.** Returns the prompt only, never the target text (§1.4).
 - [x] **6.2 Hint endpoint.** One word at a time, and it records the hint.
-- [x] **6.3 Live endpoint.** Audio → judgments only. Rate-limited. Doesn't count toward quota.
+- [x] **6.3 Live endpoint.** Streamed text → judgments only. Rate-limited. Doesn't count toward quota.
 - [x] **6.4 Finish endpoint.** Full audio → grade, schedule, attempt. A transcription failure leaves the schedule untouched.
 - [x] **6.5 Usage quota.** Daily seconds per user (default 60 min, 4 AM rollover). Start is blocked when exhausted.
       _Verify (all):_ feature tests with `FakeTranscriber` scripted transcripts.
@@ -107,7 +107,7 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 ## Later
 
 - ESV cache: `ESV_CACHE_STORE` defaults to `file`, which is on disk for the length of a recitation. Use an in-memory store (e.g. Redis) in production to match §4.3.
-- Live abuse: live requests don't count toward the quota, so someone could start a session and only send live audio. It's bounded by the rate limit alone. Live audio also resends the whole recording; consider a trailing window.
+- Live abuse: streaming doesn't count toward the quota, so someone could start a session and only stream. Each stream URL needs a request to our server, which is rate-limited, and tokens are single-use, but a token's stream isn't capped by us. Consider a per-session limit on stream URLs, or counting stream time toward the quota.
 - Short ESV books: Jude, Philemon, Obadiah, 2–3 John, and Haggai 2 exceed the per-passage limit. Left as-is for now (could suggest splitting them).
 - ESV fetch batching: `UnitText` requests lowest-to-highest verse in a chapter, which can exceed the per-request limit (e.g. Jude 1 and 25 together). Fetch contiguous groups within the limit.
 - Tune self-correction detection and homophones against the test set (§5.2). A single extra word before a correct word is currently treated as a self-correction.

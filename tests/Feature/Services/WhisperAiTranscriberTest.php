@@ -129,3 +129,25 @@ test('a response missing what comes next throws', function () {
 
     whisperAi()->transcribe(whisperAiRecording());
 })->throws(TranscriptionFailed::class, 'no upload_url');
+
+// Live feedback.
+
+test('a stream URL carries a single-use token, never the key', function () {
+    Http::fake(['whisperai.test/v1/realtime/token' => Http::response(['token' => 'tok_1', 'expires_in_seconds' => 600])]);
+
+    $url = whisperAi()->streamUrl();
+
+    expect($url)->toBe('wss://whisperai.test/v1/realtime/ws?token=tok_1&speech_model=whisperai-realtime-pro&sample_rate=16000&encoding=pcm_s16le')
+        ->not->toContain('wai_test');
+
+    Http::assertSent(fn (Request $request) => $request->method() === 'POST'
+        && $request->url() === 'https://whisperai.test/v1/realtime/token'
+        && $request->header('Authorization') === ['wai_test']);
+});
+
+test('a stream URL can not be made without a token', function () {
+    Http::fake(['whisperai.test/v1/realtime/token' => Http::response(['error' => 'Invalid API key'], 401)]);
+
+    expect(fn () => whisperAi()->streamUrl())
+        ->toThrow(fn (TranscriptionFailed $e) => expect($e->getMessage())->toContain('HTTP 401')->not->toContain('wai_test'));
+});

@@ -14,6 +14,7 @@ Route::middleware('auth')->prefix('recitations')->name('recitations.')->group(fu
     Route::get('{session}', [RecitationController::class, 'show'])->name('show');
     Route::post('/', [RecitationController::class, 'store'])->middleware('throttle:recitation')->name('store');
     Route::post('{session}/hint', [RecitationController::class, 'hint'])->middleware('throttle:recitation')->name('hint');
+    Route::post('{session}/stream', [RecitationController::class, 'stream'])->middleware('throttle:recitation')->name('stream');
     Route::post('{session}/live', [RecitationController::class, 'live'])->middleware('throttle:recitation-live')->name('live');
     Route::post('{session}/finish', [RecitationController::class, 'finish'])->middleware('throttle:recitation')->name('finish');
 });

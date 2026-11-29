@@ -42,7 +42,7 @@ Principles:
 
 - **The server is authoritative for grading.** Alignment, scoring, and scheduling run in Laravel. The browser never computes a grade.
 - **The target text is never sent to the browser during a recitation.** The client receives only the prompt, live judgments (§6.3), and hinted words one at a time. This keeps "judgment only, never reveals the target" true at the network level, not just in the UI.
-- **API keys (Whisper, ESV) live only on the server.**
+- **API keys (Whisper, ESV) live only on the server.** For live feedback the browser streams to the transcription provider with a single-use token our server mints (§5.9), never the key itself.
 
 ---
 
@@ -259,9 +259,15 @@ When a passage is recited as a whole:
 
 ### 5.9 Speech recognition
 
-- **Whisper via hosted API, using our API key.** The browser never talks to the provider directly.
+- **Whisper via hosted API, using our API key.** The key never leaves the server.
 - **Audio path:** the browser records with the MediaRecorder API and sends audio to a Laravel endpoint, which forwards it to Whisper and returns the result.
-- **Live transcription:** while the user recites, the browser sends the audio recorded so far (or a trailing window of it) about every **2 seconds**. The server transcribes it, aligns it to the target, and returns **judgments only** for the live display (§6.3).
+- **Live transcription:** words should appear as they're said, so live audio streams over the provider's realtime WebSocket rather than going through our server.
+    - The browser asks our server for a stream URL. The server mints a **single-use token** with our key (it expires after 10 minutes) and returns the URL; the browser never sees the key. It asks again for each reconnect.
+    - The browser streams the microphone as 16 kHz PCM and receives the words heard so far, usually within a second.
+    - As words arrive, the browser sends the **text** (at most every quarter second) to a Laravel endpoint, which aligns it to the target and returns **judgments only** for the live display (§6.3). The target never leaves the server.
+    - Live text comes from the browser, so it's used only for the display and the hint position, never for grading.
+    - No vocabulary is sent with the stream, since the browser could read it (§12).
+    - Without a provider that can stream, live feedback stays paused.
 - **Final transcript:** when the recitation ends, the browser uploads the complete recording. The server transcribes it, grades it, updates schedules, and returns the results. This is the only transcript that is graded and stored.
 - **Audio handling:** the server never persists audio. Any temporary file used for the API call is deleted as soon as the request completes (§8.1).
 - **Vocabulary biasing:** Whisper's prompt may contain proper nouns and archaic words drawn from the target passage, **never the passage text itself** (see §12).
@@ -449,9 +455,9 @@ Configurable: **on** or **off**.
 
 - **Unappealable transcription errors.** With no grade override, any Whisper misrecognition of a correct recitation penalizes the user. Mitigation: always-forgiven rules (§5.2) and a tuning test set.
 - **Whisper biasing.** If Whisper is given a prompt for accuracy, it must contain only vocabulary (proper nouns, archaic words), **never the target passage**, or it may "hear" correct text the user didn't say.
-- **Live transcription lag.** The API is request/response, not streaming; live feedback will lag ~2–3 seconds behind speech, and words may revise between updates.
+- **Live transcription lag.** Streaming keeps live feedback within about a second of speech, but words may revise as the provider settles on them. Live recognition also has no vocabulary biasing, so names and archaic words may show as wrong live and pass on the results screen.
 - **Privacy.** Recitation audio passes through our server to a third-party provider. Neither we nor the app store it, and the sign-up flow and privacy page should say so plainly.
-- **API cost (ours).** Interim live requests resend overlapping audio, so cost scales with recitation length and update frequency. Mitigated by the 2-second interval, the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off.
+- **API cost (ours).** Live streaming is billed by connection time, so a recitation with live feedback costs about twice one without. The browser closes the stream as soon as recording ends. Mitigated by the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off.
 - **Open registration.** Anyone can sign up, and without email verification one person can create many accounts, each with its own daily quota. Per-user quotas therefore don't cap total spend. Mitigation: monitor aggregate usage; if abuse appears, add a global daily transcription cap or reintroduce invites or email verification.
 - **Key abuse.** Our Whisper and ESV keys are exposed to anyone who can reach the transcription endpoint. Mitigated by authentication, rate limiting, and quotas.
 - **Browser audio differences.** MediaRecorder output formats differ by browser (notably Safari). The server must accept each format Whisper supports or transcode before sending.

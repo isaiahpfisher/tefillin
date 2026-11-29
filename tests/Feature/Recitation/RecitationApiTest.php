@@ -21,6 +21,7 @@ use App\Services\Esv\EsvRequestFailed;
 use App\Services\Esv\FakeEsvClient;
 use App\Services\Transcription\FakeTranscriber;
 use App\Services\Transcription\Transcriber;
+use App\Services\Transcription\TranscriptionFailed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -120,7 +121,8 @@ test('other users’ sessions look like they do not exist', function () {
     $this->actingAs(User::factory()->create());
 
     postRecitation('hint', [], $session)->assertNotFound();
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertNotFound();
+    postRecitation('stream', [], $session)->assertNotFound();
+    postRecitation('live', ['transcript' => 'for god'], $session)->assertNotFound();
     postRecitation('finish', ['audio' => audioUpload()], $session)->assertNotFound();
 });
 
@@ -137,8 +139,7 @@ test('hints reveal one word at a time, in order', function () {
 
 test('a hint gives the word after where the user has reached', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push('for god so');
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertOk();
+    postRecitation('live', ['transcript' => 'for god so'], $session)->assertOk();
 
     postRecitation('hint', [], $session)->assertExactJson(['word' => 'loved']);
 });
@@ -159,8 +160,7 @@ test('a hint still works if its audio can not be transcribed', function () {
 
 test('hints run out at the end of the text', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push(SECRET_ONE);
-    postRecitation('live', ['audio' => audioUpload()], $session);
+    postRecitation('live', ['transcript' => SECRET_ONE], $session);
 
     postRecitation('hint', [], $session)->assertExactJson(['word' => null]);
 });
@@ -178,15 +178,40 @@ test('hinted words count as missed in the final grade', function () {
 
 // 6.3 Live.
 
+test('the browser gets a stream URL from the transcriber, never our key', function () {
+    $session = startSession([$this->first->id]);
+    $transcriber = Mockery::mock(Transcriber::class);
+    $transcriber->shouldReceive('streamUrl')->once()->andReturn('wss://stream.test/ws?token=single-use');
+    $this->app->instance(Transcriber::class, $transcriber);
+
+    postRecitation('stream', [], $session)->assertOk()->assertExactJson(['url' => 'wss://stream.test/ws?token=single-use']);
+});
+
+test('with the fake transcriber there is no stream, so the browser sends typed text', function () {
+    $session = startSession([$this->first->id]);
+
+    postRecitation('stream', [], $session)->assertOk()->assertExactJson(['url' => null]);
+});
+
+test('a stream that can not be opened pauses live feedback', function () {
+    $session = startSession([$this->first->id]);
+    $transcriber = Mockery::mock(Transcriber::class);
+    $transcriber->shouldReceive('streamUrl')->andThrow(new TranscriptionFailed('No realtime.'));
+    $this->app->instance(Transcriber::class, $transcriber);
+
+    postRecitation('stream', [], $session)
+        ->assertServiceUnavailable()
+        ->assertJsonPath('error', 'live_unavailable');
+});
+
 test('live feedback judges words as said, and never reveals the target', function () {
     $session = startSession([$this->first->id, $this->second->id]);
-    $this->transcriber->push('for god so lived world');
 
-    $response = postRecitation('live', ['audio' => audioUpload()], $session)->assertOk();
+    $response = postRecitation('live', ['transcript' => 'For God so lived world'], $session)->assertOk();
 
     expect($response->json('judgments'))->toBe([
-        ['status' => 'correct', 'text' => 'for'],
-        ['status' => 'correct', 'text' => 'god'],
+        ['status' => 'correct', 'text' => 'For'],
+        ['status' => 'correct', 'text' => 'God'],
         ['status' => 'correct', 'text' => 'so'],
         ['status' => 'wrong', 'text' => 'lived'],
         ['status' => 'correct', 'text' => 'world'],
@@ -195,11 +220,16 @@ test('live feedback judges words as said, and never reveals the target', functio
     expect($response->getContent())->not->toContain('loved')->not->toContain('begotten')->not->toContain('gave');
 });
 
+test('nothing said yet has nothing to judge', function () {
+    $session = startSession([$this->first->id]);
+
+    postRecitation('live', ['transcript' => ''], $session)->assertOk()->assertExactJson(['judgments' => [], 'reached_end' => false]);
+});
+
 test('skips are a single wordless marker however many words they cover', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push('for world');
 
-    $response = postRecitation('live', ['audio' => audioUpload()], $session);
+    $response = postRecitation('live', ['transcript' => 'for world'], $session);
 
     expect($response->json('judgments'))->toBe([
         ['status' => 'correct', 'text' => 'for'],
@@ -211,53 +241,47 @@ test('skips are a single wordless marker however many words they cover', functio
 
 test('forgiven extras are marked ignored', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push('for god for god so');
 
-    $statuses = array_column(postRecitation('live', ['audio' => audioUpload()], $session)->json('judgments'), 'status');
+    $statuses = array_column(postRecitation('live', ['transcript' => 'for god for god so'], $session)->json('judgments'), 'status');
 
     expect($statuses)->toContain('ignored')->not->toContain('wrong');
 });
 
 test('reaching the end is reported so the browser can auto-end', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push(SECRET_ONE);
 
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertJsonPath('reached_end', true);
+    postRecitation('live', ['transcript' => SECRET_ONE], $session)->assertJsonPath('reached_end', true);
 });
 
-test('live requests do not grade, schedule, or use the quota', function () {
+test('live requests do not transcribe, grade, schedule, or use the quota', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->push(SECRET_ONE, 30.0);
 
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertOk();
+    postRecitation('live', ['transcript' => SECRET_ONE], $session)->assertOk();
 
-    expect(Attempt::count())->toBe(0)
+    expect($this->transcriber->calls())->toBe([])
+        ->and(Attempt::count())->toBe(0)
         ->and(ReviewState::count())->toBe(0)
         ->and(TranscriptionUsage::count())->toBe(0);
 });
 
-test('a failed live request says so and affects nothing', function () {
+test('a live request needs a transcript', function () {
     $session = startSession([$this->first->id]);
-    $this->transcriber->pushFailure();
 
-    postRecitation('live', ['audio' => audioUpload()], $session)
-        ->assertServiceUnavailable()
-        ->assertJsonPath('error', 'live_unavailable');
-
-    expect($session->fresh()->isCompleted())->toBeFalse();
+    postRecitation('live', [], $session)->assertUnprocessable();
+    postRecitation('live', ['transcript' => str_repeat('a', 20001)], $session)->assertUnprocessable();
 });
 
 test('non-audio uploads are rejected', function () {
     $session = startSession([$this->first->id]);
 
-    postRecitation('live', ['audio' => UploadedFile::fake()->create('notes.pdf', 10, 'application/pdf')], $session)->assertUnprocessable();
-    postRecitation('live', [], $session)->assertUnprocessable();
+    postRecitation('finish', ['audio' => UploadedFile::fake()->create('notes.pdf', 10, 'application/pdf')], $session)->assertUnprocessable();
+    postRecitation('finish', [], $session)->assertUnprocessable();
 });
 
 test('each browser’s audio format is accepted', function (string $name, string $mime) {
     $session = startSession([$this->first->id]);
 
-    postRecitation('live', ['audio' => UploadedFile::fake()->create($name, 10, $mime)], $session)->assertOk();
+    postRecitation('finish', ['audio' => UploadedFile::fake()->create($name, 10, $mime)], $session)->assertOk();
 })->with([
     ['r.webm', 'audio/webm'],
     ['r.webm', 'video/webm'],
@@ -350,12 +374,13 @@ test('retrying after a lost response returns the same results without regrading 
         ->and(count($this->transcriber->calls()))->toBe(1);
 });
 
-test('a finished session takes no more hints or live audio', function () {
+test('a finished session takes no more hints or live text, and opens no stream', function () {
     $session = startSession([$this->first->id]);
     postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk();
 
     postRecitation('hint', [], $session)->assertConflict();
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertConflict();
+    postRecitation('stream', [], $session)->assertConflict();
+    postRecitation('live', ['transcript' => SECRET_ONE], $session)->assertConflict();
 });
 
 // Whisper's prompt.
@@ -365,7 +390,7 @@ test('Whisper gets only sorted vocabulary, never the passage', function () {
     $this->first->update(['recitation_text' => $text]);
     $session = startSession([$this->first->id]);
 
-    postRecitation('live', ['audio' => audioUpload()], $session);
+    postRecitation('finish', ['audio' => audioUpload()], $session);
 
     expect($this->transcriber->calls()[0]['vocabulary'])->toBe(['Melchizedek', 'Salem', 'art', 'thou']);
 });
@@ -417,16 +442,16 @@ test('a recitation under way can finish even if it runs over', function () {
 test('transcription endpoints are rate-limited per user', function () {
     $session = startSession([$this->first->id]);
 
-    foreach (range(1, 60) as $i) {
-        postRecitation('live', ['audio' => audioUpload()], $session)->assertOk();
+    foreach (range(1, 300) as $i) {
+        postRecitation('live', ['transcript' => 'for'], $session)->assertOk();
     }
 
-    postRecitation('live', ['audio' => audioUpload()], $session)->assertTooManyRequests();
+    postRecitation('live', ['transcript' => 'for'], $session)->assertTooManyRequests();
 
     $this->actingAs($other = User::factory()->create());
     $unit = Unit::factory()->for(Section::factory()->for(Document::factory()->for($other)))->for($other)->create();
     $otherSession = startSession([$unit->id]);
-    postRecitation('live', ['audio' => audioUpload()], $otherSession)->assertOk();
+    postRecitation('live', ['transcript' => 'for'], $otherSession)->assertOk();
 });
 
 // ESV.
@@ -449,8 +474,7 @@ test('ESV text is cached during a recitation, not refetched, stored, or kept aft
     $response = postRecitation('store', ['unit_ids' => [$unit->id]])->assertCreated()->assertJsonPath('is_esv', true);
     $session = RecitationSession::findOrFail($response->json('id'));
 
-    $this->transcriber->push('placeholder');
-    postRecitation('live', ['audio' => audioUpload()], $session);
+    postRecitation('live', ['transcript' => 'placeholder'], $session);
     postRecitation('hint', [], $session);
 
     $key = "recitation-text:{$session->id}";
