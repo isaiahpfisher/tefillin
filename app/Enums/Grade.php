@@ -25,17 +25,24 @@ enum Grade: string
         };
     }
 
+    /** A passing score from this percentage up is Good. Hard is only for lower ones. */
+    public const GOOD_FROM = 90;
+
     /**
-     * Uses integer arithmetic so band edges are exact: 39 of 40 words is
-     * exactly 97.5%, the top of Hard at a 95% threshold.
+     * Uses integer arithmetic so band edges are exact (§5.7).
      */
     public static function for(int $correct, int $total, int $threshold): self
     {
         return match (true) {
             $correct * 100 < $threshold * $total => self::Again,
             $correct === $total => self::Easy,
-            $correct * 200 <= (100 + $threshold) * $total => self::Hard,
-            default => self::Good,
+            $correct * 100 >= self::GOOD_FROM * $total => self::Good,
+            default => self::Hard,
         };
+    }
+
+    public function isBetterThan(self $other): bool
+    {
+        return $this->rating() > $other->rating();
     }
 }

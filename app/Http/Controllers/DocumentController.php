@@ -34,7 +34,10 @@ class DocumentController extends Controller
     {
         $validated = $request->validate(
             ['text' => ['required', 'string', 'max:200000']],
-            ['text.required' => 'Paste some text or choose a file.'],
+            [
+                'text.required' => 'Paste some text or choose a file.',
+                'text.max' => 'That’s too long. Add up to 200,000 characters at a time.',
+            ],
         );
 
         return response()->json($splitter->split($validated['text']));
@@ -71,6 +74,7 @@ class DocumentController extends Controller
 
         return Inertia::render('documents/show', [
             'id' => $document->id,
+            'is_esv' => $document->isEsv(),
             'title' => $document->title,
             'sections' => $sections->filter(fn (Section $section) => $section->units->isNotEmpty())->values()->map(function (Section $section) use ($passages, $today) {
                 /** @var Passage|null $passage */

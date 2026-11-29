@@ -4,6 +4,7 @@ namespace App\Http\Requests\Library;
 
 use App\Bible\Book;
 use App\Bible\VerseRange;
+use App\Models\Translation;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +22,7 @@ class AddVerseRangesRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'translation_id' => ['required', 'integer', 'exists:translations,id'],
+            'translation_id' => ['required', 'integer', Translation::choiceRule()],
             'ranges' => ['required', 'array', 'max:'.self::MAX_RANGES],
             'ranges.*.book' => ['required', 'integer'],
             'ranges.*.chapter' => ['required', 'integer'],

@@ -93,6 +93,9 @@ export class LiveStream {
 
     private stopped = false;
 
+    /** Goes up on restart, so a connection asked for before it isn't used. */
+    private generation = 0;
+
     constructor(private options: Options) {}
 
     async start(
@@ -134,6 +137,27 @@ export class LiveStream {
     }
 
     /**
+     * Forget what's been heard and listen afresh, on a new connection so late
+     * words from before can't arrive as part of what comes next. Audio is held
+     * while it connects.
+     */
+    restart(): void {
+        // Not connected for the first time yet, so there's nothing to forget.
+        if (!this.worklet || this.stopped) {
+            return;
+        }
+
+        this.generation++;
+        window.clearTimeout(this.retryTimer);
+        this.disconnect();
+        this.held = [];
+        this.earlier = [];
+        this.turns = [];
+        this.failures = 0;
+        void this.renew();
+    }
+
+    /**
      * Streaming is billed by the second, so close as soon as recording ends.
      */
     stop(): void {
@@ -146,6 +170,11 @@ export class LiveStream {
             this.worklet = null;
         }
 
+        this.disconnect();
+        this.held = [];
+    }
+
+    private disconnect(): void {
         const socket = this.socket;
         this.socket = null;
 
@@ -154,7 +183,6 @@ export class LiveStream {
         }
 
         socket?.close();
-        this.held = [];
     }
 
     private connect(url: string): void {
@@ -168,7 +196,7 @@ export class LiveStream {
         };
 
         socket.onmessage = (event: MessageEvent) => {
-            if (typeof event.data !== 'string') {
+            if (typeof event.data !== 'string' || this.socket !== socket) {
                 return;
             }
 
@@ -208,19 +236,22 @@ export class LiveStream {
             ];
         this.failures++;
 
-        this.retryTimer = window.setTimeout(async () => {
-            const url = await this.options.renew();
+        this.retryTimer = window.setTimeout(() => void this.renew(), delay);
+    }
 
-            if (this.stopped) {
-                return;
-            }
+    private async renew(): Promise<void> {
+        const { generation } = this;
+        const url = await this.options.renew();
 
-            if (url) {
-                this.connect(url);
-            } else {
-                this.retry();
-            }
-        }, delay);
+        if (this.stopped || generation !== this.generation) {
+            return;
+        }
+
+        if (url) {
+            this.connect(url);
+        } else {
+            this.retry();
+        }
     }
 
     private send(frame: ArrayBuffer): void {

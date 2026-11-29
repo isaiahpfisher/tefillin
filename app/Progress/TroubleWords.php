@@ -8,6 +8,9 @@ use App\Models\Attempt;
  * Words missed or swapped repeatedly across attempts (§8.2), such as always
  * saying "eternal" for "everlasting".
  *
+ * A word counts once per recitation. A passage's verses are separate attempts
+ * from one recitation, and the same word can be in several of them.
+ *
  * An attempt with no correct words says nothing about any one word: it was
  * skipped or abandoned, so it's left out.
  */
@@ -32,7 +35,7 @@ class TroubleWords
 
             foreach ($this->missesIn($attempt) as $key => $miss) {
                 $words[$key]['word'] ??= $miss['word'];
-                $words[$key]['attempts'] = ($words[$key]['attempts'] ?? 0) + 1;
+                $words[$key]['recitations'][$attempt->parent_attempt_id ?? $attempt->id] = true;
 
                 if ($miss['said'] !== null) {
                     $words[$key]['said'][$miss['said']] = ($words[$key]['said'][$miss['said']] ?? 0) + 1;
@@ -43,10 +46,12 @@ class TroubleWords
         $trouble = [];
 
         foreach ($words as $word) {
-            if ($word['attempts'] >= self::MINIMUM_ATTEMPTS) {
+            $attempts = count($word['recitations']);
+
+            if ($attempts >= self::MINIMUM_ATTEMPTS) {
                 $trouble[] = [
                     'word' => $word['word'],
-                    'attempts' => $word['attempts'],
+                    'attempts' => $attempts,
                     'said' => $this->mostCommon($word['said'] ?? []),
                 ];
             }

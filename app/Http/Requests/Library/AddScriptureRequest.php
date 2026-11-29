@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Library;
 
+use App\Models\Translation;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -16,7 +17,7 @@ class AddScriptureRequest extends FormRequest
     {
         return [
             'references' => ['required', 'string', 'max:1000'],
-            'translation_id' => ['required', 'integer', 'exists:translations,id'],
+            'translation_id' => ['required', 'integer', Translation::choiceRule()],
         ];
     }
 

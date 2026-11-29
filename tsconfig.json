@@ -113,6 +113,8 @@
         "jsx": "react-jsx"
     },
     "include": [
+        "playwright.config.ts",
+        "e2e/**/*.ts",
         "resources/js/**/*.ts",
         "resources/js/**/*.d.ts",
         "resources/js/**/*.tsx"

@@ -5,12 +5,15 @@ namespace App\Recitation;
 use App\Enums\Strictness;
 use App\Grading\GradingSettings;
 use App\Grading\GradingSettingsResolver;
+use App\Library\MissingUnitText;
 use App\Models\Collection;
 use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Esv\EsvRequestFailed;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Starts a due run, passage review, or free practice session (§6.1).
@@ -31,6 +34,8 @@ class StartRecitation
      * @param  Strictness|null  $strictness  Chosen on the practice screen for this session only.
      *
      * @throws QuotaExhausted
+     * @throws EsvRequestFailed
+     * @throws MissingUnitText
      */
     public function __invoke(User $user, ?int $passageId, array $unitIds, ?int $collectionId, ?Strictness $strictness = null): RecitationSession
     {
@@ -63,7 +68,13 @@ class StartRecitation
         ]);
 
         // Fail now rather than mid-recitation if the text can't be loaded.
-        $this->text->for($session, $session->units());
+        try {
+            $this->text->for($session, $session->units());
+        } catch (Throwable $e) {
+            $session->delete();
+
+            throw $e;
+        }
 
         return $session;
     }

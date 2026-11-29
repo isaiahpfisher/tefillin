@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use InvalidArgumentException;
@@ -91,6 +92,8 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimiting(): void
     {
         RateLimiter::for('recitation-live', fn (Request $request) => Limit::perMinute(300)->by((string) $request->user()?->id));
+        // Short answers can be a few seconds apart.
+        RateLimiter::for('recitation-answers', fn (Request $request) => Limit::perMinute(60)->by((string) $request->user()?->id));
         RateLimiter::for('recitation', fn (Request $request) => Limit::perMinute(30)->by((string) $request->user()?->id));
     }
 
@@ -171,6 +174,12 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        $hotFile = config('tefillin.hot_file');
+
+        if (is_string($hotFile) && $hotFile !== '') {
+            Vite::useHotFile($hotFile);
+        }
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),

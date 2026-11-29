@@ -22,8 +22,23 @@ class RecitationAudioRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'audio' => [$this->routeIs('recitations.hint') ? 'nullable' : 'required', 'file', 'max:'.self::MAX_KILOBYTES, 'mimetypes:audio/*,video/webm,video/mp4,application/ogg'],
+            'audio' => [$this->audioRule(), 'file', 'max:'.self::MAX_KILOBYTES, 'mimetypes:audio/*,video/webm,video/mp4,application/ogg'],
+            'card' => ['nullable', 'integer', 'min:0'],
+            // The user didn't know this card's answer, so there's no audio.
+            'skipped' => ['nullable', 'boolean'],
+            // How many cards were answered, when each was sent on its own.
+            'answered' => ['nullable', 'integer', 'min:1'],
             'fake_transcript' => ['nullable', 'string', 'max:20000'],
         ];
+    }
+
+    private function audioRule(): string
+    {
+        return match (true) {
+            $this->routeIs('recitations.hint') => 'nullable',
+            $this->routeIs('recitations.answer') && $this->boolean('skipped') => 'nullable',
+            $this->routeIs('recitations.finish') => 'required_without:answered',
+            default => 'required',
+        };
     }
 }

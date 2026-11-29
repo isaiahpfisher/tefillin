@@ -51,9 +51,9 @@ Runs before text is sent to the embedding service. It could live in Laravel (a P
 - Create a service class (e.g. `SemanticVerseChecker`) that calls the Python service with Laravel's HTTP client, with a timeout and graceful fallback. If the service is down, fall back to the existing word-for-word result.
 - Put the service URL, the model name and the thresholds in config/.env.
 - Decision flow:
-  1. Run the existing word-for-word check. If it passes, the recitation is correct. If the user is in word-for-word mode, stop here and use that result.
-  2. Otherwise, normalise both texts and get the semantic score.
-  3. Combine it with the word-match score: count the recitation correct only if the semantic score is at or above the threshold **and** the guard checks pass.
+    1. Run the existing word-for-word check. If it passes, the recitation is correct. If the user is in word-for-word mode, stop here and use that result.
+    2. Otherwise, normalise both texts and get the semantic score.
+    3. Combine it with the word-match score: count the recitation correct only if the semantic score is at or above the threshold **and** the guard checks pass.
 - Return or store the scores so the UI can show feedback (e.g. "Correct meaning, slightly different wording").
 
 ## Guard checks (known weakness of embeddings)

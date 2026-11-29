@@ -2,9 +2,11 @@
 
 namespace App\Recitation;
 
+use App\Library\MissingUnitText;
 use App\Library\UnitText;
 use App\Models\RecitationSession;
 use App\Models\Unit;
+use App\Services\Esv\EsvRequestFailed;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -20,8 +22,11 @@ class SessionText
     public function __construct(private UnitText $text) {}
 
     /**
-     * @param  list<Unit>  $units
-     * @return list<string>
+     * @param  non-empty-list<Unit>  $units
+     * @return non-empty-list<string>
+     *
+     * @throws EsvRequestFailed
+     * @throws MissingUnitText
      */
     public function for(RecitationSession $session, array $units): array
     {
@@ -29,7 +34,7 @@ class SessionText
             return $this->resolve($units);
         }
 
-        /** @var list<string> */
+        /** @var non-empty-list<string> */
         return Cache::store(config()->string('services.esv.cache_store'))
             ->remember($this->key($session), self::ESV_TTL_SECONDS, fn () => $this->resolve($units));
     }
@@ -40,8 +45,8 @@ class SessionText
     }
 
     /**
-     * @param  list<Unit>  $units
-     * @return list<string>
+     * @param  non-empty-list<Unit>  $units
+     * @return non-empty-list<string>
      */
     private function resolve(array $units): array
     {

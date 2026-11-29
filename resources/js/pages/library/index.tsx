@@ -9,6 +9,8 @@ import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { DeleteItemDialog } from '@/components/item-actions';
 import type { ItemType } from '@/components/item-actions';
+import { strictnessLabels } from '@/components/meaning-note';
+import { TranslationSelect } from '@/components/translation-select';
 import { Button } from '@/components/ui/button';
 import {
     Collapsible,
@@ -17,20 +19,13 @@ import {
 } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import { cn } from '@/lib/utils';
+import { cn, errorProps } from '@/lib/utils';
 import { show as showCollection } from '@/routes/collections';
 import {
     create as createDocument,
     show as showDocument,
 } from '@/routes/documents';
-import { browse, chapter as chapterRoute, index } from '@/routes/library';
+import { browse, chapter as chapterRoute } from '@/routes/library';
 
 type Translation = { id: number; code: string; name: string };
 
@@ -83,147 +78,162 @@ export default function Library({
     archived: ArchivedItem[];
     documents: CustomText[];
 }) {
+    const isEmpty =
+        tree.length === 0 && documents.length === 0 && collections.length === 0;
+    const [adding, setAdding] = useState<'scripture' | 'collection' | null>(
+        isEmpty ? 'scripture' : null,
+    );
+
+    const toggle = (form: 'scripture' | 'collection') =>
+        setAdding((current) => (current === form ? null : form));
+
     return (
         <>
             <Head title="Library" />
 
             <div className="w-full space-y-10 p-4 sm:p-6">
-                <div>
-                    <Heading
-                        title="Library"
-                        description="Everything you're memorizing, by translation and book."
-                    />
-
-                    <Form
-                        {...LibraryController.store.form()}
-                        options={{ preserveScroll: true }}
-                        resetOnSuccess={['references']}
-                        className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end"
-                    >
-                        {({ processing, errors }) => (
-                            <>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="references">
-                                        Add scripture
-                                    </Label>
-                                    <Input
-                                        id="references"
-                                        name="references"
-                                        required
-                                        autoComplete="off"
-                                        placeholder="Rom 8:28–39; Ps 23; John 3:16"
-                                    />
-                                </div>
-
-                                <div className="grid gap-2">
-                                    <Label htmlFor="translation_id">
-                                        Translation
-                                    </Label>
-                                    <Select
-                                        name="translation_id"
-                                        defaultValue={String(
-                                            default_translation_id,
-                                        )}
-                                    >
-                                        <SelectTrigger
-                                            id="translation_id"
-                                            className="w-full sm:w-28"
-                                        >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {translations.map((translation) => (
-                                                <SelectItem
-                                                    key={translation.id}
-                                                    value={String(
-                                                        translation.id,
-                                                    )}
-                                                >
-                                                    {translation.code}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-
-                                <Button disabled={processing}>Add</Button>
-
-                                <div className="sm:col-span-3">
-                                    <InputError message={errors.references} />
-                                    <InputError
-                                        message={errors.translation_id}
-                                    />
-                                    {!errors.references && (
-                                        <p className="text-sm text-muted-foreground">
-                                            Separate references with semicolons.
-                                            A range or chapter becomes a passage
-                                            you can also recite as a whole.{' '}
-                                            <Link
-                                                href={browse()}
-                                                className="font-medium text-foreground underline underline-offset-4"
-                                            >
-                                                Browse by book instead
-                                            </Link>
-                                        </p>
-                                    )}
-                                </div>
-                            </>
-                        )}
-                    </Form>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
-                    <div>
-                        <h2 className="font-semibold">Add a custom text</h2>
-                        <p className="text-sm text-muted-foreground">
-                            A catechism, a creed, or anything else you want to
-                            memorize.
-                        </p>
-                    </div>
-                    <Button asChild variant="outline">
-                        <Link href={createDocument()}>Add text</Link>
-                    </Button>
-                </div>
-
-                <Form
-                    {...CollectionController.store.form()}
-                    className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end"
-                >
-                    {({ processing, errors }) => (
-                        <>
-                            <div className="grid gap-2">
-                                <Label htmlFor="collection-name">
-                                    New collection
-                                </Label>
-                                <Input
-                                    id="collection-name"
-                                    name="name"
-                                    required
-                                    maxLength={100}
-                                    autoComplete="off"
-                                    placeholder="Sermon on the Mount"
-                                />
-                            </div>
-                            <Button variant="outline" disabled={processing}>
-                                Create
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                        <Heading
+                            title="Library"
+                            description="Everything you’re memorizing, by translation and book."
+                        />
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                type="button"
+                                aria-expanded={adding === 'scripture'}
+                                onClick={() => toggle('scripture')}
+                            >
+                                Add scripture
                             </Button>
-                            <div className="sm:col-span-2">
-                                <InputError message={errors.name} />
-                                {!errors.name && (
-                                    <p className="text-sm text-muted-foreground">
-                                        Group verses, passages, and custom texts
-                                        together, with their own strictness and
-                                        passing score.
-                                    </p>
-                                )}
-                            </div>
-                        </>
-                    )}
-                </Form>
+                            <Button asChild variant="outline">
+                                <Link href={createDocument()}>
+                                    Add custom text
+                                </Link>
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                aria-expanded={adding === 'collection'}
+                                onClick={() => toggle('collection')}
+                            >
+                                New collection
+                            </Button>
+                        </div>
+                    </div>
 
-                {tree.length === 0 &&
-                documents.length === 0 &&
-                collections.length === 0 ? (
+                    {adding === 'scripture' && (
+                        <Form
+                            {...LibraryController.store.form()}
+                            options={{ preserveScroll: true }}
+                            resetOnSuccess={['references']}
+                            className="grid gap-3 rounded-lg border bg-card p-4 sm:flex sm:flex-wrap sm:items-end"
+                        >
+                            {({ processing, errors }) => (
+                                <>
+                                    <div className="grid flex-1 gap-2">
+                                        <Label htmlFor="references">
+                                            Add scripture
+                                        </Label>
+                                        <Input
+                                            id="references"
+                                            {...errorProps(
+                                                'references',
+                                                errors.references,
+                                            )}
+                                            name="references"
+                                            required
+                                            autoComplete="off"
+                                            placeholder="Rom 8:28–39; Ps 23; John 3:16"
+                                        />
+                                    </div>
+
+                                    <TranslationSelect
+                                        translations={translations}
+                                        defaultId={default_translation_id}
+                                    />
+
+                                    <Button disabled={processing}>Add</Button>
+
+                                    <div className="sm:w-full">
+                                        <InputError
+                                            id="references-error"
+                                            message={errors.references}
+                                        />
+                                        <InputError
+                                            message={errors.translation_id}
+                                        />
+                                        {!errors.references && (
+                                            <p className="text-sm text-muted-foreground">
+                                                Separate references with commas
+                                                or semicolons. A range or
+                                                chapter becomes a passage you
+                                                can also recite as a whole.{' '}
+                                                <Link
+                                                    href={browse()}
+                                                    className="font-medium text-foreground underline underline-offset-4"
+                                                >
+                                                    Browse by book instead
+                                                </Link>
+                                            </p>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </Form>
+                    )}
+
+                    {adding === 'collection' && (
+                        <Form
+                            {...CollectionController.store.form()}
+                            className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end"
+                        >
+                            {({ processing, errors }) => (
+                                <>
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="collection-name">
+                                            New collection
+                                        </Label>
+                                        <Input
+                                            id="collection-name"
+                                            {...errorProps(
+                                                'collection-name',
+                                                errors.name,
+                                            )}
+                                            name="name"
+                                            required
+                                            maxLength={100}
+                                            autoComplete="off"
+                                            placeholder="Sermon on the Mount"
+                                        />
+                                    </div>
+                                    <Button
+                                        variant="outline"
+                                        disabled={processing}
+                                    >
+                                        Create
+                                    </Button>
+                                    <div className="sm:col-span-2">
+                                        <InputError
+                                            id="collection-name-error"
+                                            message={errors.name}
+                                        />
+                                        {!errors.name && (
+                                            <p className="text-sm text-muted-foreground">
+                                                Group verses, passages, and
+                                                custom texts together, with
+                                                their own strictness and passing
+                                                score.
+                                            </p>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </Form>
+                    )}
+                </div>
+
+                {isEmpty ? (
                     <div className="rounded-lg border border-dashed p-8 text-center">
                         <p className="font-display text-2xl">
                             Your library is empty.
@@ -256,9 +266,10 @@ export default function Library({
                                                         ? 'item'
                                                         : 'items'}{' '}
                                                     ·{' '}
-                                                    <span className="capitalize">
-                                                        {collection.strictness}
-                                                    </span>{' '}
+                                                    {strictnessLabels[
+                                                        collection.strictness
+                                                    ] ??
+                                                        collection.strictness}{' '}
                                                     · {collection.threshold}%
                                                 </span>
                                             </Link>
@@ -453,7 +464,3 @@ function countLabel({ verses, passages }: Chapter) {
 
     return parts.join(' · ');
 }
-
-Library.layout = {
-    breadcrumbs: [{ title: 'Library', href: index() }],
-};

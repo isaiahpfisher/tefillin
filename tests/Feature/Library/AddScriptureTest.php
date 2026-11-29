@@ -1,5 +1,6 @@
 <?php
 
+use App\Bible\Book;
 use App\Bible\InvalidReference;
 use App\Library\AddScripture;
 use App\Library\EsvLimitExceeded;
@@ -143,6 +144,23 @@ test('ESV scripture within the limit is added without storing any text', functio
     expect($this->user->passages()->sole()->label())->toBe('Jude 24–25')
         ->and(Unit::whereNotNull('recitation_text')->count())->toBe(0)
         ->and(Verse::count())->toBe(0);
+});
+
+test('verses the ESV leaves out are skipped, or refused on their own', function () {
+    ($this->add)('Matt 17:20-22', Translation::esv());
+
+    expect($this->user->passages()->sole()->units()->pluck('verse')->all())->toBe([20, 22]);
+
+    expect(fn () => ($this->add)('John 3:16; Matt 17:21', Translation::esv()))
+        ->toThrow(EsvLimitExceeded::class, 'The ESV doesn’t include Matthew 17:21.');
+
+    expect($this->user->units()->where('book', Book::John)->exists())->toBeFalse();
+});
+
+test('other translations keep the verses the ESV leaves out', function () {
+    ($this->add)('Matt 17:20-22');
+
+    expect($this->user->units()->count())->toBe(3);
 });
 
 test('invalid input adds nothing', function () {

@@ -31,6 +31,15 @@ class Document extends Model
     use HasFactory, InCollections;
 
     /**
+     * Whether the user has said this is ESV text, by putting "ESV" in the
+     * title. Every screen that shows it needs Crossway's notice (§4.3).
+     */
+    public function isEsv(): bool
+    {
+        return preg_match('/\bESV\b/i', $this->title) === 1;
+    }
+
+    /**
      * @param  Builder<self>  $query
      */
     public function scopeActive(Builder $query): void

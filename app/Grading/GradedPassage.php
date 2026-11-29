@@ -19,4 +19,23 @@ final readonly class GradedPassage
         public array $skippedUnits,
         public array $outOfOrderUnits,
     ) {}
+
+    /**
+     * The same result for a single unit whose question was read aloud first.
+     */
+    public function afterPrompt(string $spoken): self
+    {
+        if ($spoken === '') {
+            return $this;
+        }
+
+        $prompt = WordDiff::prompt($spoken);
+
+        return new self(
+            $this->passage->startingWith($prompt),
+            array_map(fn (GradedRecitation $unit, int $index) => $index === 0 ? $unit->startingWith($prompt) : $unit, $this->units, array_keys($this->units)),
+            $this->skippedUnits,
+            $this->outOfOrderUnits,
+        );
+    }
 }

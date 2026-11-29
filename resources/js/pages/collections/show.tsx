@@ -3,7 +3,9 @@ import { ArrowLeft, X } from 'lucide-react';
 import CollectionController from '@/actions/App/Http/Controllers/CollectionController';
 import { DueLabel } from '@/components/due-label';
 import { GradingFields } from '@/components/grading-fields';
+import { strictnessLabels } from '@/components/meaning-note';
 import InputError from '@/components/input-error';
+import { TranslationSelect } from '@/components/translation-select';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -29,6 +31,7 @@ import {
 } from '@/routes/history';
 import { index as library } from '@/routes/library';
 import { create as recite } from '@/routes/recitations';
+import { errorProps } from '@/lib/utils';
 
 type ReciteQuery = { units: number[] } | { passage: number };
 
@@ -87,9 +90,8 @@ export default function ShowCollection({
                         {collection.name}
                     </h1>
                     <p className="mt-1 font-reference text-sm text-muted-foreground">
-                        <span className="capitalize">
-                            {collection.strictness}
-                        </span>{' '}
+                        {strictnessLabels[collection.strictness] ??
+                            collection.strictness}{' '}
                         · {collection.threshold}% to pass
                     </p>
                 </div>
@@ -130,55 +132,36 @@ export default function ShowCollection({
                         )}
                         options={{ preserveScroll: true }}
                         resetOnSuccess={['references']}
-                        className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+                        className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
                     >
                         {({ processing, errors }) => (
                             <>
-                                <div className="grid gap-2">
+                                <div className="grid flex-1 gap-2">
                                     <Label htmlFor="references">
                                         Scripture
                                     </Label>
                                     <Input
                                         id="references"
+                                        {...errorProps(
+                                            'references',
+                                            errors.references,
+                                        )}
                                         name="references"
                                         required
                                         autoComplete="off"
                                         placeholder="Matt 5:1–12; Ps 23; John 3:16"
                                     />
                                 </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="translation_id">
-                                        Translation
-                                    </Label>
-                                    <Select
-                                        name="translation_id"
-                                        defaultValue={String(
-                                            default_translation_id,
-                                        )}
-                                    >
-                                        <SelectTrigger
-                                            id="translation_id"
-                                            className="w-full sm:w-28"
-                                        >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {translations.map((translation) => (
-                                                <SelectItem
-                                                    key={translation.id}
-                                                    value={String(
-                                                        translation.id,
-                                                    )}
-                                                >
-                                                    {translation.code}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
+                                <TranslationSelect
+                                    translations={translations}
+                                    defaultId={default_translation_id}
+                                />
                                 <Button disabled={processing}>Add</Button>
-                                <div className="sm:col-span-3">
-                                    <InputError message={errors.references} />
+                                <div className="sm:w-full">
+                                    <InputError
+                                        id="references-error"
+                                        message={errors.references}
+                                    />
                                     <p className="text-sm text-muted-foreground">
                                         Anything not in your library yet is
                                         added there too.
@@ -205,6 +188,10 @@ export default function ShowCollection({
                                         <Select name="document_id">
                                             <SelectTrigger
                                                 id="document_id"
+                                                {...errorProps(
+                                                    'document_id',
+                                                    errors.document_id,
+                                                )}
                                                 className="w-full"
                                             >
                                                 <SelectValue placeholder="Choose a custom text" />
@@ -226,6 +213,7 @@ export default function ShowCollection({
                                     <Button disabled={processing}>Add</Button>
                                     <div className="sm:col-span-2">
                                         <InputError
+                                            id="document_id-error"
                                             message={errors.document_id}
                                         />
                                     </div>
@@ -248,12 +236,16 @@ export default function ShowCollection({
                                     <Label htmlFor="name">Name</Label>
                                     <Input
                                         id="name"
+                                        {...errorProps('name', errors.name)}
                                         name="name"
                                         required
                                         maxLength={100}
                                         defaultValue={collection.name}
                                     />
-                                    <InputError message={errors.name} />
+                                    <InputError
+                                        id="name-error"
+                                        message={errors.name}
+                                    />
                                 </div>
 
                                 <GradingFields
@@ -289,6 +281,7 @@ function ItemRow({ item, collection }: { item: Item; collection: Collection }) {
                 <span className="flex items-center gap-3">
                     {item.query && (
                         <ReciteActions
+                            label={item.label}
                             type={item.type}
                             id={item.id}
                             schedule={item}
@@ -334,6 +327,7 @@ function ItemRow({ item, collection }: { item: Item; collection: Collection }) {
                             </span>
                             <span className="flex items-center gap-3">
                                 <ReciteActions
+                                    label={`${item.label}, ${section.label}`}
                                     schedule={section}
                                     query={section.query}
                                     collection={collection}
@@ -348,6 +342,7 @@ function ItemRow({ item, collection }: { item: Item; collection: Collection }) {
 }
 
 function ReciteActions({
+    label,
     type,
     id,
     schedule,
@@ -359,12 +354,14 @@ function ReciteActions({
     schedule: Scheduled;
     query: ReciteQuery;
     collection: Collection;
+    label: string;
 }) {
     return (
         <>
             <DueLabel dueOn={schedule.due_on} isDue={schedule.is_due} />
             {schedule.due_on && id !== undefined && type !== 'document' && (
                 <Link
+                    aria-label={`History of ${label}`}
                     href={
                         type === 'passage'
                             ? passageHistory(id)
@@ -377,6 +374,7 @@ function ReciteActions({
             )}
             <Button asChild size="sm" variant="outline">
                 <Link
+                    aria-label={`Recite ${label}`}
                     href={recite({
                         query: { ...query, collection: collection.id },
                     })}
@@ -420,7 +418,3 @@ function DeleteCollection({ collection }: { collection: Collection }) {
         </Dialog>
     );
 }
-
-ShowCollection.layout = {
-    breadcrumbs: [{ title: 'Library', href: library() }],
-};

@@ -98,14 +98,16 @@ class CalibrateMeaning extends Command
 
         $translation = $code === 'CUSTOM' ? null : $code;
         $current = SemanticVerseChecker::thresholdFor($translation);
-        // The default score needed to pass (§5.7). Units graded Hard or better never reach meaning.
+        // The default score needed to pass (§5.7). In a unit that passes on its
+        // words, meaning can only raise the grade.
         $settings = new GradingSettings(Strictness::Meaning, 95);
         $rows = [];
         $results = [];
 
         foreach ($cases as $case) {
             $graded = $grader->gradePassage([$case['reference']], $case['attempt'], $settings);
-            $result = $checker->check($graded, [$case['reference']], [], $translation)->units[0];
+            $check = $checker->check($graded, [$case['reference']], [], $translation);
+            $result = $check->units[0];
 
             if ($result->outcome === MeaningOutcome::Unavailable) {
                 $this->error('The meaning service is unavailable. Start it (meaning-service/README.md) and set MEANING_BASE_URL.');
@@ -118,13 +120,15 @@ class CalibrateMeaning extends Command
                 $case['label'],
                 $this->predicts($result, $current) ? 'correct' : 'incorrect',
                 $result->score() === null ? '—' : number_format($result->score(), 3),
+                $result->kept === null ? '—' : sprintf('%.0f%%', $result->kept * 100),
+                $check->graded->units[0]->grade->value,
                 $this->reason($result),
                 mb_strimwidth($case['attempt'], 0, 60, '…'),
             ];
         }
 
         $this->info(sprintf('%d labelled %s cases. Current threshold: %.2f. Model: %s.', count($cases), $code, $current, $this->model($results)));
-        $this->table(['Label', 'Predicted', 'Score', 'Why', 'Said'], $rows);
+        $this->table(['Label', 'Predicted', 'Score', 'Kept', 'Grade', 'Why', 'Said'], $rows);
 
         $sweep = array_map(fn (float $threshold) => $this->evaluate($results, $threshold), self::THRESHOLDS);
         $this->table(
@@ -153,8 +157,8 @@ class CalibrateMeaning extends Command
     private function predicts(MeaningResult $result, float $threshold): bool
     {
         return match (true) {
-            $result->outcome === MeaningOutcome::NotNeeded => true,
-            $result->failedGuard() => false,
+            in_array($result->outcome, [MeaningOutcome::NotNeeded, MeaningOutcome::Raised], true) => true,
+            $result->failedGuard(), $result->outcome === MeaningOutcome::Incomplete => false,
             default => $result->score() === null || $result->score() >= $threshold,
         };
     }
@@ -184,8 +188,12 @@ class CalibrateMeaning extends Command
 
     private function reason(MeaningResult $result): string
     {
-        if ($result->outcome === MeaningOutcome::NotNeeded) {
+        if (in_array($result->outcome, [MeaningOutcome::NotNeeded, MeaningOutcome::Raised], true)) {
             return 'word check passed';
+        }
+
+        if ($result->outcome === MeaningOutcome::Incomplete) {
+            return 'too much left out';
         }
 
         foreach ($result->clauses as $clause) {

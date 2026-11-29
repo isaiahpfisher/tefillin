@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Translation;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -42,7 +43,7 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'fakeServices' => array_values(array_filter(
-                ['whisper', 'esv', 'meaning'],
+                ['whisper', ...(Translation::esvEnabled() ? ['esv'] : []), 'meaning'],
                 fn (string $service) => config("services.{$service}.driver") === 'fake',
             )),
         ];

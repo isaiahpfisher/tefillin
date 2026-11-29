@@ -97,7 +97,7 @@ test('no lead-in verses are added to a run', function () {
     expect(dueItems()[0]['query'])->toBe(['units' => [$due->id]]);
 });
 
-test('due passages are separate items after the runs', function () {
+test('due passages are separate items before the runs, and say which due verses they review', function () {
     dueVerse(Book::Psalms, 23, 1);
 
     $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id, 'book' => Book::Psalms, 'chapter' => 23, 'start_verse' => 1, 'end_verse' => 6]);
@@ -106,8 +106,20 @@ test('due passages are separate items after the runs', function () {
 
     $items = dueItems();
 
-    expect(array_column($items, 'title'))->toBe(['Psalm 23:1', 'Recite all of Psalm 23'])
-        ->and($items[1]['query'])->toBe(['passage' => $passage->id]);
+    expect(array_column($items, 'title'))->toBe(['Recite all of Psalm 23', 'Psalm 23:1'])
+        ->and($items[0]['detail'])->toBe('1 verse · KJV · also reviews 1 due verse')
+        ->and($items[0]['query'])->toBe(['passage' => $passage->id]);
+});
+
+test('due passages are listed in Bible order, whatever order they were added', function () {
+    foreach ([[Book::Revelation, 22], [Book::Genesis, 1], [Book::Psalms, 23], [Book::Psalms, 8]] as [$book, $chapter]) {
+        $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id, 'book' => $book, 'chapter' => $chapter, 'start_verse' => 1, 'end_verse' => 2]);
+        scheduleDue($passage, $this->user, $this->today);
+    }
+
+    expect(array_column(dueItems(), 'title'))->toBe([
+        'Recite all of Genesis 1:1–2', 'Recite all of Psalm 8:1–2', 'Recite all of Psalm 23:1–2', 'Recite all of Revelation 22:1–2',
+    ]);
 });
 
 test('custom units run by position within a section', function () {
@@ -124,7 +136,7 @@ test('custom units run by position within a section', function () {
 
     $items = dueItems();
 
-    expect(array_column($items, 'title'))->toBe(['Part one', 'Q5?'])
+    expect(array_column($items, 'title'))->toBe(['Q1? + 1 more', 'Q5?'])
         ->and(array_column($items, 'detail'))->toBe(['2 items · Catechism', '1 item · Catechism']);
 });
 

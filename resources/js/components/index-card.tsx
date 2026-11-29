@@ -5,15 +5,22 @@ import { cn } from '@/lib/utils';
 // in red pencil, and the text on ruled lines.
 export function IndexCard({
     reference,
+    prompt,
     score,
-    perfect = false,
+    passed = false,
+    marked = false,
     footer,
     className,
     children,
 }: {
     reference: string;
+    /** A question or title to answer, above the ruled lines. */
+    prompt?: ReactNode;
     score?: string;
-    perfect?: boolean;
+    /** Whether the score passes, so it's written in green. */
+    passed?: boolean;
+    /** Whether the text has notes above it. */
+    marked?: boolean;
     footer?: ReactNode;
     className?: string;
     children: ReactNode;
@@ -31,14 +38,26 @@ export function IndexCard({
                     <span
                         className={cn(
                             '-rotate-4 font-pencil text-3xl leading-none',
-                            perfect ? 'text-grade-easy' : 'text-word-wrong',
+                            passed ? 'text-grade-easy' : 'text-word-wrong',
                         )}
                     >
                         {score}
                     </span>
                 )}
             </div>
-            <div className="ruled-lines mt-6 font-scripture text-xl/[2.7rem] sm:text-2xl/[2.7rem]">
+            {prompt && (
+                <div className="mt-5 font-scripture text-xl font-medium text-balance sm:text-2xl">
+                    {prompt}
+                </div>
+            )}
+            <div
+                className={cn(
+                    'ruled-lines mt-6 font-scripture',
+                    marked
+                        ? 'ruled-lines-marked text-xl/[3.25rem] sm:text-2xl/[3.25rem]'
+                        : 'text-xl/[2.7rem] sm:text-2xl/[2.7rem]',
+                )}
+            >
                 {children}
             </div>
             {footer && (
@@ -50,8 +69,8 @@ export function IndexCard({
     );
 }
 
-// A target word struck through, with what was said written above it.
-export function WordSwapped({
+// The text as written, with what was said crossed out above it.
+export function WordChanged({
     said,
     children,
 }: {
@@ -59,23 +78,104 @@ export function WordSwapped({
     children: ReactNode;
 }) {
     return (
-        <span className="word-swapped" data-said={said}>
-            {children}
+        <span className="word-noted">
+            <span className="word-changed">{children}</span>
+            <span className="word-said">
+                <span className="sr-only">(you said </span>
+                <del>{said}</del>
+                <span className="sr-only">)</span>
+            </span>
         </span>
     );
 }
 
-// Where a word was skipped during a recitation, without saying which word.
-export function WordGap() {
+// The text as written, with what was said above it. It isn't crossed out, as
+// it wasn't counted as a mistake.
+export function WordAllowed({
+    said,
+    reworded,
+    children,
+}: {
+    said: string | null;
+    reworded: boolean;
+    children: ReactNode;
+}) {
+    const text = (
+        <span className={reworded ? 'word-reworded' : 'word-forgiven'}>
+            {children}
+        </span>
+    );
+
+    if (!said) {
+        return text;
+    }
+
     return (
-        <span
-            aria-label="skipped"
-            className="mx-0.5 inline-block h-0.5 w-[1.5em] bg-word-skipped align-baseline"
-        />
+        <span className="word-noted">
+            {text}
+            <span className="word-said word-said-quiet">
+                <span className="sr-only">(you said </span>
+                {said}
+                <span className="sr-only">)</span>
+            </span>
+        </span>
     );
 }
 
-// A target word circled because it was never said.
+// Where something was added, as a proofreader would mark it.
+export function Caret({ className }: { className?: string }) {
+    return (
+        <span
+            aria-hidden="true"
+            className={cn('font-sans font-semibold', className)}
+        >
+            ∧
+        </span>
+    );
+}
+
+// Something said that isn't in the text, crossed out above a caret.
+export function WordAdded({
+    children,
+    counts = true,
+}: {
+    children: ReactNode;
+    counts?: boolean;
+}) {
+    return (
+        <span className="word-noted">
+            <Caret
+                className={counts ? 'text-word-wrong' : 'text-muted-foreground'}
+            />
+            <span className={cn('word-said', !counts && 'word-said-quiet')}>
+                <span className="sr-only">
+                    {counts ? '(added: ' : '(added, not counted: '}
+                </span>
+                {counts ? <del>{children}</del> : children}
+                <span className="sr-only">)</span>
+            </span>
+        </span>
+    );
+}
+
+// Text that was never said. Words missed in a row share one mark.
 export function WordMissed({ children }: { children: ReactNode }) {
-    return <span className="word-missed">{children}</span>;
+    return (
+        <span className="word-missed">
+            <span className="sr-only">(missed: </span>
+            {children}
+            <span className="sr-only">)</span>
+        </span>
+    );
+}
+
+// Where something was skipped during a recitation, without saying what.
+export function WordGap() {
+    return (
+        <span
+            role="img"
+            aria-label="skipped"
+            className="mx-0.5 inline-block w-[2em] border-b-3 border-dashed border-word-skipped align-baseline"
+        />
+    );
 }

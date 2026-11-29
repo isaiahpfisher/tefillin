@@ -2,6 +2,7 @@
 
 namespace App\Grading\Meaning;
 
+use App\Bible\Book;
 use App\Enums\Forgiveness;
 use App\Enums\Grade;
 use App\Enums\Strictness;
@@ -15,27 +16,34 @@ use App\Grading\WordDiff;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Meaning mode (§5.3). Runs after the run has been graded as Standard: a unit
- * that failed can still pass if each of its clauses either is close to word
- * perfect, or keeps its meaning.
+ * Meaning mode (§5.3). Runs after the run has been graded as Standard. It
+ * decides two things: whether a unit that failed on its words passes anyway,
+ * and how much of its meaning was kept, which sets its grade and so when it's
+ * next due.
  *
- * Keeping its meaning means passing the guard checks (no hinted words, the
- * same negation, every name; and enough of the unit's words said, so a vaguely
- * related sentence can't pass) and then scoring at least the translation's
- * threshold from the meaning service, after archaic English is modernized on
- * both sides. All clauses of a run go to the service in one request.
+ * A unit that failed passes if each of its clauses either is close to word
+ * perfect, or keeps its meaning. Keeping its meaning means passing the guard
+ * checks (no hinted words, the same negation, every name or another that
+ * clearly means the same; and enough of the
+ * unit's words said, so a vaguely related sentence can't pass) and then
+ * scoring at least the translation's threshold from the meaning service, after
+ * archaic English is modernized on both sides.
  *
- * A unit that passes is graded Good, whatever its word accuracy. If the
- * service can't be reached, the word grades stand.
+ * That score only says the two agree, and a shorter version of a text agrees
+ * with it. How much was kept comes from the service's coverage instead:
+ * whether what was said implies all of the target. Clauses are averaged by
+ * length, and none counts for less than its share of words said right. Every
+ * clause with a mistake is measured, even in a unit that passed on its words,
+ * so a closer recitation is never due sooner than a looser one.
  *
- * A unit that passed on its words with mistakes is still checked for a
- * dropped or added negation, which no word accuracy excuses: "should perish"
- * for "should not perish" is graded Again.
+ * Meaning never lowers a grade, except for a dropped or added negation, which
+ * no word accuracy excuses: "should perish" for "should not perish" is graded
+ * Again. If the service can't be reached, the word grades stand.
  */
 class SemanticVerseChecker
 {
     /** Inserted words that aren't part of what the user meant to say. */
-    private const DISCARDED = [Forgiveness::Restart, Forgiveness::SelfCorrection, Forgiveness::Reference];
+    private const DISCARDED = [Forgiveness::Restart, Forgiveness::SelfCorrection, Forgiveness::Reference, Forgiveness::Prompt];
 
     /** How many diffs either side a moved word's missing twin may be. */
     private const MOVED_REACH = 3;
@@ -53,8 +61,9 @@ class SemanticVerseChecker
      * @param  non-empty-list<string>  $unitTexts  The texts it was graded against, in order.
      * @param  list<int>  $hinted  Target token indexes, across the whole run.
      * @param  string|null  $translation  The translation code, for its threshold.
+     * @param  Book|null  $book  The book the run is from, which decides who "Lord" can mean.
      */
-    public function check(GradedPassage $graded, array $unitTexts, array $hinted = [], ?string $translation = null): MeaningCheck
+    public function check(GradedPassage $graded, array $unitTexts, array $hinted = [], ?string $translation = null, ?Book $book = null): MeaningCheck
     {
         $threshold = self::thresholdFor($translation);
         $offset = 0;
@@ -72,87 +81,192 @@ class SemanticVerseChecker
         foreach ($unitTexts as $index => $text) {
             $tokens = $this->normalizer->tokens($text, Strictness::Meaning);
             $unit = $graded->units[$index];
+            $names = new SameNames($tokens, $book);
             $start = $offset;
             $offset += count($tokens);
 
             if (in_array($index, $graded->skippedUnits, true) || in_array($index, $graded->outOfOrderUnits, true)) {
                 $unchecked[$index] = MeaningOutcome::NotChecked;
-            } elseif ($unit->grade !== Grade::Again) {
-                // Close enough word for word, unless a mistake flipped the meaning.
-                $negations = $unit->errors > 0 ? $this->negations($tokens, $start, $unit) : [];
+            } elseif ($unit->errors === 0) {
+                $unchecked[$index] = MeaningOutcome::NotNeeded;
+            } else {
+                // However close the words, a mistake can flip the meaning.
+                $negations = $unit->grade !== Grade::Again ? $this->negations($tokens, $start, $unit, $names) : [];
 
                 if ($negations === []) {
-                    $unchecked[$index] = MeaningOutcome::NotNeeded;
+                    $clauses[$index] = $this->clauses($tokens, $start, $unit, $names, $hinted, $pending, $index);
                 } else {
                     $clauses[$index] = $negations;
                     $overturned[$index] = true;
                 }
-            } else {
-                $clauses[$index] = $this->clauses($tokens, $start, $unit, $hinted, $pending, $index);
             }
         }
 
-        [$scores, $model, $failed] = $this->score($pending);
-
-        /** @var array<int, array<int, float>> $scored Unit => clause => score. */
-        $scored = [];
-
-        foreach ($pending as $n => ['unit' => $unit, 'clause' => $clause]) {
-            if (! $failed) {
-                $scored[$unit][$clause] = $scores[$n];
-            }
-        }
-
-        // Rewording can carry words across a clause boundary ("be not afraid,
-        // neither…" → "do not | be afraid or…"), so a clause that scored low
-        // gets a second chance with the clauses either side of it, if anything
-        // was said for it. A changed meaning still fails: the model sees a
-        // contradiction in the wider text too.
-        $retry = array_values(array_filter(
-            $pending,
-            fn (array $pair) => ! $failed && $pair['context'] !== null && $scored[$pair['unit']][$pair['clause']] < $threshold,
-        ));
-
-        if ($retry !== []) {
-            [$contextScores, , $contextFailed] = $this->score(array_map(fn (array $pair) => ['reference' => $pair['context']['reference'], 'attempt' => $pair['context']['attempt']], $retry));
-
-            foreach ($contextFailed ? [] : $retry as $n => ['unit' => $unit, 'clause' => $clause]) {
-                $scored[$unit][$clause] = max($scored[$unit][$clause], $contextScores[$n]);
-            }
-        }
+        [$scored, $model] = $this->scoreClauses($pending, $threshold);
 
         $units = [];
         $results = [];
 
+        /** @var array<int, list<ClauseResult>|null> $measured Each unit's clauses, or null if they weren't all measured. */
+        $measured = [];
+
         foreach ($graded->units as $index => $unit) {
             if (isset($unchecked[$index])) {
                 $result = new MeaningResult($unchecked[$index], $threshold);
+                $measured[$index] = $unchecked[$index] === MeaningOutcome::NotNeeded
+                    ? [new ClauseResult(0, $unit->targetWords, ClauseStatus::Fine)]
+                    : null;
             } elseif (isset($overturned[$index])) {
                 $result = new MeaningResult(MeaningOutcome::Overturned, $threshold, $clauses[$index]);
+                $unit = $unit->withGrade(Grade::Again);
+                $measured[$index] = null;
             } else {
                 $unitClauses = array_map(
-                    fn (ClauseResult $clause, int $n) => isset($scored[$index][$n]) ? $clause->withScore($scored[$index][$n], $threshold) : $clause,
-                    $clauses[$index] ?? [],
-                    array_keys($clauses[$index] ?? []),
+                    fn (ClauseResult $clause, int $n) => isset($scored[$index][$n])
+                        ? $clause->withScore($scored[$index][$n]['score'], $scored[$index][$n]['covered'], $threshold)
+                        : $clause,
+                    $clauses[$index],
+                    array_keys($clauses[$index]),
                 );
-                $result = new MeaningResult($this->outcome($unitClauses), $threshold, $unitClauses, $model);
+                $measured[$index] = $unitClauses;
+                [$unit, $result] = $unit->grade === Grade::Again
+                    ? $this->gradeFailed($unit, $unitClauses, $threshold, $model)
+                    : $this->gradePassed($unit, $unitClauses, $threshold, $model);
             }
 
-            $units[] = match ($result->outcome) {
-                MeaningOutcome::Passed => $unit->withGrade(Grade::Good),
-                MeaningOutcome::Overturned => $unit->withGrade(Grade::Again),
-                default => $unit,
-            };
+            $units[] = $unit;
             $results[] = $result;
         }
 
-        [$passage, $passageResult] = $this->passage($graded, $units, $results, $threshold, $model);
+        [$passage, $passageResult] = $this->passage($graded, $units, $results, $measured, $threshold, $model);
 
         return new MeaningCheck(
             new GradedPassage($passage, $units, $graded->skippedUnits, $graded->outOfOrderUnits),
             $results,
             $passageResult,
         );
+    }
+
+    /**
+     * A unit that failed on its words: passes on its meaning, graded by how
+     * much was kept, or keeps its word grade.
+     *
+     * @param  list<ClauseResult>  $clauses
+     * @return array{GradedRecitation, MeaningResult}
+     */
+    private function gradeFailed(GradedRecitation $unit, array $clauses, float $threshold, ?string $model): array
+    {
+        $outcome = $this->outcome($clauses);
+        $kept = $outcome === MeaningOutcome::Passed ? $this->kept($clauses) : null;
+
+        if ($kept !== null && $kept * 100 < config()->integer('tefillin.meaning.min_kept')) {
+            $outcome = MeaningOutcome::Incomplete;
+        }
+
+        return [
+            $outcome === MeaningOutcome::Passed ? $unit->withGrade($this->gradeFor($clauses)) : $unit,
+            new MeaningResult($outcome, $threshold, $clauses, $model, $kept),
+        ];
+    }
+
+    /**
+     * A unit that passed on its words: its mistakes may only have been
+     * rewording, which can raise its grade.
+     *
+     * @param  list<ClauseResult>  $clauses
+     * @return array{GradedRecitation, MeaningResult}
+     */
+    private function gradePassed(GradedRecitation $unit, array $clauses, float $threshold, ?string $model): array
+    {
+        $grade = $this->kept($clauses) === null ? $unit->grade : $this->gradeFor($clauses);
+
+        return $grade->isBetterThan($unit->grade)
+            ? [$unit->withGrade($grade), new MeaningResult(MeaningOutcome::Raised, $threshold, $clauses, $model, $this->kept($clauses))]
+            : [$unit, new MeaningResult(MeaningOutcome::NotNeeded, $threshold)];
+    }
+
+    /**
+     * The grade for how much meaning was kept. Good if it wasn't measured.
+     *
+     * @param  list<ClauseResult>  $clauses
+     */
+    private function gradeFor(array $clauses): Grade
+    {
+        $kept = $this->kept($clauses);
+        $complete = array_filter($clauses, fn (ClauseResult $clause) => ! $clause->complete) === [];
+
+        return match (true) {
+            $kept === null => Grade::Good,
+            $complete && $kept * 100 >= config()->integer('tefillin.meaning.easy_from') => Grade::Easy,
+            $kept * 100 >= Grade::GOOD_FROM => Grade::Good,
+            default => Grade::Hard,
+        };
+    }
+
+    /**
+     * The share of the meaning that was said, 0–1, weighing each clause by its
+     * length. Null if any of them couldn't be measured.
+     *
+     * @param  list<ClauseResult>  $clauses
+     */
+    private function kept(array $clauses): ?float
+    {
+        $kept = 0.0;
+        $words = 0;
+
+        foreach ($clauses as $clause) {
+            if ($clause->kept === null) {
+                return null;
+            }
+
+            $kept += $clause->kept * ($clause->end - $clause->start);
+            $words += $clause->end - $clause->start;
+        }
+
+        return $words === 0 ? null : $kept / $words;
+    }
+
+    /**
+     * Rewording can carry words across a clause boundary ("be not afraid,
+     * neither…" → "do not | be afraid or…"), so a clause that scored low gets
+     * a second chance with the clauses either side of it, if anything was said
+     * for it. A changed meaning still fails, and something left out is still
+     * missing: the model sees both in the wider text too.
+     *
+     * @param  list<array{unit: int, clause: int, reference: string, attempt: string, context: array{reference: string, attempt: string}|null}>  $pending
+     * @return array{array<int, array<int, array{score: float, covered: float|null}>>, string|null} Unit => clause => scores, and the model.
+     */
+    private function scoreClauses(array $pending, float $threshold): array
+    {
+        $first = $this->score($pending);
+
+        if ($first === null) {
+            return [[], null];
+        }
+
+        $scored = [];
+        $retry = [];
+
+        foreach ($pending as $n => ['unit' => $unit, 'clause' => $clause, 'context' => $context]) {
+            $scores = ['score' => $first->scores[$n], 'covered' => $first->covered[$n] ?? null];
+            $scored[$unit][$clause] = $scores;
+
+            if ($context !== null && min($scores['score'], $scores['covered'] ?? 1) < $threshold) {
+                $retry[] = ['unit' => $unit, 'clause' => $clause, ...$context];
+            }
+        }
+
+        $second = $this->score($retry);
+
+        foreach ($second === null ? [] : $retry as $n => ['unit' => $unit, 'clause' => $clause]) {
+            ['score' => $score, 'covered' => $covered] = $scored[$unit][$clause];
+            $scored[$unit][$clause] = [
+                'score' => max($score, $second->scores[$n]),
+                'covered' => $covered === null ? null : max($covered, $second->covered[$n] ?? 0),
+            ];
+        }
+
+        return [$scored, $first->model];
     }
 
     public static function thresholdFor(?string $translation): float
@@ -164,8 +278,8 @@ class SemanticVerseChecker
     }
 
     /**
-     * Judge each clause of a failed unit by its words, and queue the ones that
-     * need scoring.
+     * Judge each clause by its words, and queue those with mistakes to be
+     * scored. In a unit that passed on its words, a clause can't fail.
      *
      * @param  list<Token>  $tokens  The unit's tokens.
      * @param  int  $start  Index of the unit's first token in the run.
@@ -173,17 +287,18 @@ class SemanticVerseChecker
      * @param  list<array{unit: int, clause: int, reference: string, attempt: string, context: array{reference: string, attempt: string}|null}>  $pending
      * @return list<ClauseResult>
      */
-    private function clauses(array $tokens, int $start, GradedRecitation $unit, array $hinted, array &$pending, int $unitIndex): array
+    private function clauses(array $tokens, int $start, GradedRecitation $unit, SameNames $names, array $hinted, array &$pending, int $unitIndex): array
     {
-        ['spans' => $spans, 'spoken' => $spokenByClause, 'targets' => $targets, 'spokens' => $spokens] = $this->clauseWords($tokens, $start, $unit);
+        ['spans' => $spans, 'spoken' => $spokenByClause, 'targets' => $targets, 'spokens' => $spokens] = $this->clauseWords($tokens, $start, $unit, $names);
         $okAccuracy = (int) config('tefillin.meaning.clause_ok_accuracy', 90);
+        $passedOnWords = $unit->grade !== Grade::Again;
 
         // Over the whole unit: one short clause may fairly share no words
         // with its target ("everlasting life", "live forever").
         $saidInUnit = $this->normalizer->tokens(implode(' ', array_merge(...array_column($spokenByClause, 'said'))), Strictness::Meaning);
         $lowOverlap = $this->guards->overlap(
-            $this->archaic->modernize(array_column($tokens, 'word')),
-            $this->archaic->modernize(array_column($saidInUnit, 'word')),
+            $names->unify($this->archaic->modernize(array_map(SameNames::word(...), $tokens))),
+            $names->unify($this->archaic->modernize(array_map(SameNames::word(...), $saidInUnit))),
         ) < (int) config('tefillin.meaning.min_word_overlap', 50);
 
         $results = [];
@@ -193,23 +308,38 @@ class SemanticVerseChecker
             $globalTo = $start + $to;
             $clauseTokens = array_slice($tokens, $from, $to - $from);
             $words = $to - $from;
-            $accuracy = max(0, $words - $spokenByClause[$n]['errors']) / $words * 100;
+            $errors = $spokenByClause[$n]['errors'];
+            $kept = max(0, $words - $errors) / $words;
 
             $negation = $this->negation($targets, $spokens, $n);
 
             // Names may move between clauses when reworded; any part of the unit will do.
-            $name = $this->guards->missingName($clauseTokens, $this->afterBreak($tokens, $from, $to), $saidInUnit);
+            $name = $this->guards->missingName(
+                $clauseTokens,
+                $this->afterBreak($tokens, $from, $to),
+                $saidInUnit,
+                array_map($names->acceptedFor(...), range($from, $to - 1)),
+            );
+            $isHinted = $this->isHinted($globalFrom, $globalTo, $hinted);
 
-            $result = match (true) {
-                $accuracy >= $okAccuracy => new ClauseResult($globalFrom, $globalTo, ClauseStatus::Fine),
-                $this->isHinted($globalFrom, $globalTo, $hinted) => new ClauseResult($globalFrom, $globalTo, ClauseStatus::Hinted),
-                $lowOverlap => new ClauseResult($globalFrom, $globalTo, ClauseStatus::LowOverlap),
-                $negation !== null => new ClauseResult($globalFrom, $globalTo, ClauseStatus::Negation, detail: $negation),
-                $name !== null => new ClauseResult($globalFrom, $globalTo, ClauseStatus::MissingName, detail: $name),
-                default => new ClauseResult($globalFrom, $globalTo, ClauseStatus::Unscored),
+            [$status, $detail] = match (true) {
+                $errors === 0, $passedOnWords => [ClauseStatus::Fine, null],
+                // Before the word accuracy: in a long clause, one missing
+                // "not" leaves it over 90%.
+                $negation !== null && ! $isHinted && ! $lowOverlap => [ClauseStatus::Negation, $negation],
+                $kept * 100 >= $okAccuracy => [ClauseStatus::Fine, null],
+                $isHinted => [ClauseStatus::Hinted, null],
+                $lowOverlap => [ClauseStatus::LowOverlap, null],
+                $name !== null => [ClauseStatus::MissingName, $name],
+                default => [ClauseStatus::Unscored, null],
             };
 
-            if ($result->status === ClauseStatus::Unscored) {
+            $result = new ClauseResult($globalFrom, $globalTo, $status, detail: $detail, kept: $kept, complete: $errors === 0);
+
+            // A hinted word or a missing name can't be put down to rewording.
+            $canBeReworded = $errors > 0 && ! $isHinted && ! $lowOverlap && $name === null;
+
+            if ($status === ClauseStatus::Unscored || ($status === ClauseStatus::Fine && $canBeReworded)) {
                 $pending[] = [
                     'unit' => $unitIndex,
                     'clause' => $n,
@@ -237,9 +367,9 @@ class SemanticVerseChecker
      * @param  list<Token>  $tokens  The unit's tokens.
      * @return list<ClauseResult>
      */
-    private function negations(array $tokens, int $start, GradedRecitation $unit): array
+    private function negations(array $tokens, int $start, GradedRecitation $unit, SameNames $names): array
     {
-        ['spans' => $spans, 'targets' => $targets, 'spokens' => $spokens] = $this->clauseWords($tokens, $start, $unit);
+        ['spans' => $spans, 'targets' => $targets, 'spokens' => $spokens] = $this->clauseWords($tokens, $start, $unit, $names);
         $results = [];
         $changed = false;
 
@@ -259,7 +389,7 @@ class SemanticVerseChecker
      * @param  list<Token>  $tokens  The unit's tokens.
      * @return array{spans: list<array{int, int}>, spoken: list<array{said: list<string>, errors: int}>, targets: list<list<string>>, spokens: list<list<string>>}
      */
-    private function clauseWords(array $tokens, int $start, GradedRecitation $unit): array
+    private function clauseWords(array $tokens, int $start, GradedRecitation $unit, SameNames $names): array
     {
         $spans = $this->splitter->spans($tokens);
         $spoken = $this->spokenByClause($unit->diffs, $spans, $start);
@@ -267,8 +397,8 @@ class SemanticVerseChecker
         return [
             'spans' => $spans,
             'spoken' => $spoken,
-            'targets' => array_map(fn (array $span) => $this->archaic->modernize(array_column(array_slice($tokens, $span[0], $span[1] - $span[0]), 'word')), $spans),
-            'spokens' => array_map(fn (array $clause) => $this->archaic->modernize(array_column($this->normalizer->tokens(implode(' ', $clause['said']), Strictness::Meaning), 'word')), $spoken),
+            'targets' => array_map(fn (array $span) => $names->rewrite($this->archaic->modernize(array_column(array_slice($tokens, $span[0], $span[1] - $span[0]), 'word'))), $spans),
+            'spokens' => array_map(fn (array $clause) => $names->rewrite($this->archaic->modernize(array_column($this->normalizer->tokens(implode(' ', $clause['said']), Strictness::Meaning), 'word'))), $spoken),
         ];
     }
 
@@ -421,26 +551,24 @@ class SemanticVerseChecker
     }
 
     /**
-     * @param  list<array{reference: string, attempt: string}>  $pending
-     * @return array{list<float>, string|null, bool} Scores, model, and whether the service failed.
+     * @param  list<array{reference: string, attempt: string, ...}>  $pairs
+     * @return Similarities|null Null if the service failed.
      */
-    private function score(array $pending): array
+    private function score(array $pairs): ?Similarities
     {
-        if ($pending === []) {
-            return [[], null, false];
+        if ($pairs === []) {
+            return new Similarities([], '', []);
         }
 
         try {
-            $similarities = $this->scorer->scores(array_map(
+            return $this->scorer->scores(array_map(
                 fn (array $pair) => ['reference' => $pair['reference'], 'attempt' => $pair['attempt']],
-                $pending,
+                $pairs,
             ));
-
-            return [$similarities->scores, $similarities->model, false];
         } catch (SimilarityFailed $e) {
             Log::warning('Meaning check unavailable; using the word grade.', ['error' => $e->getMessage()]);
 
-            return [[], null, true];
+            return null;
         }
     }
 
@@ -459,36 +587,50 @@ class SemanticVerseChecker
     }
 
     /**
-     * A passage that failed passes once every unit passes, recited in order.
+     * A passage that failed on its words passes once every unit passes, recited
+     * in order. Either way, its grade comes from how much meaning was kept
+     * across all of it, if that's better than its word grade.
      *
      * @param  list<GradedRecitation>  $units  After Meaning mode.
      * @param  list<MeaningResult>  $results
+     * @param  array<int, list<ClauseResult>|null>  $measured  Each unit's clauses, if they were all measured.
      * @return array{GradedRecitation, MeaningResult}
      */
-    private function passage(GradedPassage $graded, array $units, array $results, float $threshold, ?string $model): array
+    private function passage(GradedPassage $graded, array $units, array $results, array $measured, float $threshold, ?string $model): array
     {
         $passage = $graded->passage;
         $outcomes = array_map(fn (MeaningResult $result) => $result->outcome, $results);
+        $inOrder = $graded->skippedUnits === [] && $graded->outOfOrderUnits === [];
+        $allPassed = array_filter($units, fn (GradedRecitation $unit) => $unit->grade === Grade::Again) === [];
+        $clauses = in_array(null, $measured, true) ? [] : array_merge(...array_values($measured));
+        $kept = $this->kept($clauses);
 
-        // Passed on its words, but a unit dropped or added a negation.
         if ($passage->grade !== Grade::Again) {
-            return array_filter($results, fn (MeaningResult $result) => $result->changedNegation()) !== []
-                ? [$passage->withGrade(Grade::Again), new MeaningResult(MeaningOutcome::Overturned, $threshold)]
+            // Passed on its words, but a unit dropped or added a negation.
+            if (array_filter($results, fn (MeaningResult $result) => $result->changedNegation()) !== []) {
+                return [$passage->withGrade(Grade::Again), new MeaningResult(MeaningOutcome::Overturned, $threshold)];
+            }
+
+            $grade = $inOrder && $allPassed && $kept !== null ? $this->gradeFor($clauses) : $passage->grade;
+
+            return $grade->isBetterThan($passage->grade)
+                ? [$passage->withGrade($grade), new MeaningResult(MeaningOutcome::Raised, $threshold, model: $model, kept: $kept)]
                 : [$passage, new MeaningResult(MeaningOutcome::NotNeeded, $threshold)];
         }
 
-        if ($graded->skippedUnits !== [] || $graded->outOfOrderUnits !== []) {
+        if (! $inOrder) {
             return [$passage, new MeaningResult(MeaningOutcome::NotChecked, $threshold)];
         }
 
-        if (array_filter($units, fn (GradedRecitation $unit) => $unit->grade === Grade::Again) === []) {
-            return [$passage->withGrade(Grade::Good), new MeaningResult(MeaningOutcome::Passed, $threshold, model: $model)];
+        if ($allPassed) {
+            return [$passage->withGrade($this->gradeFor($clauses)), new MeaningResult(MeaningOutcome::Passed, $threshold, model: $model, kept: $kept)];
         }
 
-        $outcome = in_array(MeaningOutcome::Unavailable, $outcomes, true) && ! in_array(MeaningOutcome::Rejected, $outcomes, true)
-            ? MeaningOutcome::Unavailable
-            : MeaningOutcome::Rejected;
-
-        return [$passage, new MeaningResult($outcome, $threshold, model: $model)];
+        return [$passage, new MeaningResult(match (true) {
+            in_array(MeaningOutcome::Rejected, $outcomes, true), in_array(MeaningOutcome::Overturned, $outcomes, true) => MeaningOutcome::Rejected,
+            in_array(MeaningOutcome::Incomplete, $outcomes, true) => MeaningOutcome::Incomplete,
+            in_array(MeaningOutcome::Unavailable, $outcomes, true) => MeaningOutcome::Unavailable,
+            default => MeaningOutcome::Rejected,
+        }, $threshold, model: $model)];
     }
 }

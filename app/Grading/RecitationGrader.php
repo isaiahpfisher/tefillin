@@ -39,8 +39,9 @@ final class RecitationGrader
     /**
      * @param  non-empty-list<string>  $unitTexts  In passage order.
      * @param  list<int>  $hinted
+     * @param  bool  $inProgress  Whether the user is still reciting, so the rest isn't skipped yet.
      */
-    public function gradePassage(array $unitTexts, string $transcript, GradingSettings $settings, array $hinted = [], ?Book $book = null): GradedPassage
+    public function gradePassage(array $unitTexts, string $transcript, GradingSettings $settings, array $hinted = [], ?Book $book = null, bool $inProgress = false): GradedPassage
     {
         $strictness = $settings->strictness;
         $target = [];
@@ -58,7 +59,7 @@ final class RecitationGrader
         }
 
         $spoken = $this->normalizer->tokens($transcript, $strictness);
-        $alignment = $this->aligner->align($target, $spoken, $strictness);
+        $alignment = $this->aligner->align($target, $spoken, $strictness, $inProgress);
         [$alignment, $moved] = $this->extractOutOfOrder($alignment, $target, $spoken, $spans, $strictness);
 
         $byUnit = array_fill(0, count($spans), []);
@@ -100,6 +101,44 @@ final class RecitationGrader
             $skipped,
             array_keys($moved),
         );
+    }
+
+    /**
+     * Grade separately recorded answers. Each is compared only with its own
+     * text, so a wrong answer can't be mistaken for part of another.
+     *
+     * @param  non-empty-list<string>  $unitTexts  In order.
+     * @param  non-empty-list<string>  $transcripts  What was said for each.
+     * @param  list<int>  $hinted  Indexes across all the texts, as in gradePassage().
+     * @param  list<string>  $prompts  What was said of each question before its answer. Shown, not graded.
+     */
+    public function gradeAnswers(array $unitTexts, array $transcripts, GradingSettings $settings, array $hinted = [], array $prompts = []): GradedPassage
+    {
+        $units = [];
+        $skipped = [];
+        $all = [];
+        $offset = 0;
+
+        foreach ($unitTexts as $index => $text) {
+            $graded = $this->gradePassage([$text], $transcripts[$index], $settings, array_map(fn (int $hint) => $hint - $offset, $hinted));
+            $unit = $graded->units[0];
+            $diffs = array_map(fn (WordDiff $diff) => $diff->movedBy($offset), $unit->diffs);
+
+            if (($prompts[$index] ?? '') !== '') {
+                array_unshift($diffs, WordDiff::prompt($prompts[$index]));
+            }
+
+            $units[] = GradedRecitation::from($diffs, $unit->targetWords, $settings->threshold);
+            array_push($all, ...$diffs);
+
+            if ($graded->skippedUnits !== []) {
+                $skipped[] = $index;
+            }
+
+            $offset += $unit->targetWords;
+        }
+
+        return new GradedPassage(GradedRecitation::from($all, $offset, $settings->threshold), $units, $skipped, []);
     }
 
     /**

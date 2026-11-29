@@ -3,6 +3,7 @@
 namespace App\Library;
 
 use App\Bible\EsvLimit;
+use App\Bible\EsvOmissions;
 use App\Bible\InvalidReference;
 use App\Bible\ReferenceParser;
 use App\Bible\VerseRange;
@@ -56,7 +57,10 @@ class AddScripture
     public function ranges(User $user, Translation $translation, array $ranges): AddedScripture
     {
         if ($translation->isEsv()) {
-            $violations = array_values(array_filter(array_map(EsvLimit::violation(...), $ranges)));
+            $violations = array_values(array_filter(array_map(
+                fn (VerseRange $range) => EsvLimit::violation($range) ?? EsvOmissions::violation($range),
+                $ranges,
+            )));
 
             if ($violations !== []) {
                 throw new EsvLimitExceeded($violations);
@@ -74,7 +78,7 @@ class AddScripture
                 array_push($units, ...$rangeUnits);
                 $newUnits += $created;
 
-                if (! $range->isSingleVerse()) {
+                if (count($rangeUnits) > 1) {
                     $passage = $this->ensurePassage($user, $translation, $range, $rangeUnits);
                     $passages[] = $passage;
                     $newPassages += $passage->wasRecentlyCreated ? 1 : 0;
@@ -97,10 +101,14 @@ class AddScripture
             'chapter' => $range->chapter,
         ];
         $now = now();
+        $verses = array_values(array_filter(
+            $range->verses(),
+            fn (int $verse) => ! ($translation->isEsv() && EsvOmissions::includes($range->book, $range->chapter, $verse)),
+        ));
 
         $created = Unit::insertOrIgnore(array_map(
             fn (int $verse) => [...$key, 'verse' => $verse, 'created_at' => $now, 'updated_at' => $now],
-            $range->verses(),
+            $verses,
         ));
 
         $query = Unit::where($key)->whereBetween('verse', [$range->from, $range->to]);

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Grade;
 use App\Enums\Strictness;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -40,6 +41,18 @@ use Illuminate\Support\Carbon;
 #[Fillable(['user_id', 'parent_attempt_id', 'translation_id', 'strictness', 'threshold', 'accuracy', 'grade', 'errors', 'target_words', 'transcript', 'target_text', 'word_diffs', 'meaning', 'practiced_on'])]
 class Attempt extends Model
 {
+    /**
+     * One per recitation, leaving out the verses graded within a passage. Those
+     * lose their parent if the passage is deleted, but never have a transcript
+     * of their own.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeWholeRecitations(Builder $query): void
+    {
+        $query->whereNull('parent_attempt_id')->whereNotNull('transcript');
+    }
+
     /**
      * @return BelongsTo<User, $this>
      */

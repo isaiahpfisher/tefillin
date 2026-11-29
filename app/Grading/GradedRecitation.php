@@ -49,6 +49,15 @@ final readonly class GradedRecitation
     }
 
     /**
+     * The same result, starting with something the user said that wasn't
+     * graded, so it can still be shown.
+     */
+    public function startingWith(WordDiff $ignored): self
+    {
+        return new self([$ignored, ...$this->diffs], $this->targetWords, $this->errors, $this->accuracy, $this->grade);
+    }
+
+    /**
      * @return list<WordDiff>
      */
     public function withStatus(WordStatus $status): array

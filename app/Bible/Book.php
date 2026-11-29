@@ -77,6 +77,11 @@ enum Book: int
     case Jude = 65;
     case Revelation = 66;
 
+    public function isOldTestament(): bool
+    {
+        return $this->value <= self::Malachi->value;
+    }
+
     /**
      * Verses per chapter, keyed by book number.
      *

@@ -13,7 +13,6 @@ import {
     passage as passageHistory,
     unit as unitHistory,
 } from '@/routes/history';
-import { index } from '@/routes/progress';
 
 type CalendarDay = { date: string; count: number | null };
 
@@ -143,7 +142,7 @@ function Stat({
 // One hue, light to dark, by how much was practiced that day.
 function levelClass(count: number) {
     if (count === 0) {
-        return 'bg-muted';
+        return 'border bg-muted';
     }
 
     if (count === 1) {
@@ -216,7 +215,7 @@ function PracticeCalendar({ days }: { days: CalendarDay[] }) {
                                 <TooltipTrigger asChild>
                                     <span
                                         className={cn(
-                                            'size-3 rounded-[2px]',
+                                            'size-3 rounded-sm',
                                             levelClass(day.count),
                                         )}
                                     />
@@ -243,7 +242,7 @@ function PracticeCalendar({ days }: { days: CalendarDay[] }) {
                         <span
                             key={count}
                             className={cn(
-                                'size-3 rounded-[2px]',
+                                'size-3 rounded-sm',
                                 levelClass(count),
                             )}
                         />
@@ -284,7 +283,3 @@ function DueWeek({ days }: { days: { date: string; count: number }[] }) {
         </ul>
     );
 }
-
-Progress.layout = {
-    breadcrumbs: [{ title: 'Progress', href: index() }],
-};

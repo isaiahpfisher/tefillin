@@ -63,6 +63,7 @@
     --color-hint-foreground: var(--hint-foreground);
     --color-word-wrong: var(--word-wrong);
     --color-word-skipped: var(--word-skipped);
+    --color-word-missed: var(--word-missed);
     --color-grade-again: var(--grade-again);
     --color-grade-hard: var(--grade-hard);
     --color-grade-good: var(--grade-good);
@@ -103,6 +104,7 @@
     --hint-foreground: oklch(0.28 0.05 262);
     --word-wrong: oklch(0.52 0.2 27);
     --word-skipped: oklch(0.6 0.03 250);
+    --word-missed: oklch(0.94 0.035 25);
     --grade-again: oklch(0.52 0.2 27);
     --grade-hard: oklch(0.52 0.12 65);
     --grade-good: oklch(0.45 0.13 255);
@@ -140,6 +142,7 @@
     --hint-foreground: oklch(0.22 0.03 255);
     --word-wrong: oklch(0.75 0.15 25);
     --word-skipped: oklch(0.62 0.03 250);
+    --word-missed: oklch(0.36 0.06 25);
     --grade-again: oklch(0.75 0.15 25);
     --grade-hard: oklch(0.8 0.12 75);
     --grade-good: oklch(0.78 0.1 245);
@@ -169,32 +172,73 @@
         background-position: 0 -8px;
     }
 
-    .word-swapped {
-        position: relative;
-        text-decoration: line-through 2px var(--word-wrong);
+    /* Taller lines, with room above the text for what was said. */
+    .ruled-lines-marked {
+        --line: 3.25rem;
+        background-position: 0 -12.4px;
     }
 
-    .word-swapped::after {
-        content: attr(data-said);
-        position: absolute;
-        left: 50%;
-        top: -1.05em;
-        transform: translateX(-50%) rotate(-4deg);
-        font: 1.02em/1 var(--font-pencil);
+    /*
+     * The line always reads as the text. Anything crossed out above it is what
+     * was said instead. Both share one grid cell, so a long word said makes
+     * room for itself rather than covering its neighbors.
+     */
+    .word-noted {
+        display: inline-grid;
+        justify-items: center;
+    }
+
+    .word-noted > * {
+        grid-area: 1 / 1;
+    }
+
+    .word-said {
+        position: relative;
+        top: -1.02em;
+        font-family: var(--font-pencil);
+        font-size: 0.85em;
+        line-height: inherit;
         color: var(--word-wrong);
         white-space: nowrap;
+        transform: rotate(-2deg);
     }
 
-    /* A long stretch that was never said, marked once rather than word by word. */
-    .word-missed-run {
-        text-decoration: underline wavy 1.5px var(--word-wrong);
-        text-underline-offset: 0.2em;
+    .word-said del {
+        text-decoration: line-through 2px;
+    }
+
+    .word-said-quiet {
+        color: var(--muted-foreground);
     }
 
     .word-missed {
-        border: 2px solid var(--word-wrong);
-        border-radius: 52% 46% 55% 48%;
-        padding: 0 0.28em;
-        margin-inline: -0.1em;
+        padding: 0.08em 0.2em;
+        border-bottom: 2px dashed var(--word-wrong);
+        background: var(--word-missed);
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+    }
+
+    .word-changed {
+        text-decoration: underline 2px var(--word-wrong);
+        text-underline-offset: 0.2em;
+    }
+
+    .word-reworded {
+        text-decoration: underline double 2px var(--grade-easy);
+        text-underline-offset: 0.2em;
+    }
+
+    .word-forgiven {
+        color: var(--muted-foreground);
+        text-decoration: underline dotted 2px;
+        text-underline-offset: 0.2em;
+    }
+
+    /* While reciting: a word that doesn't match, without saying what would. */
+    .word-unmatched {
+        color: var(--word-wrong);
+        text-decoration: underline wavy 1.5px;
+        text-underline-offset: 0.2em;
     }
 }

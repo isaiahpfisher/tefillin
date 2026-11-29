@@ -13,6 +13,11 @@ Two methods, chosen with MEANING_METHOD:
 - embedding: the cosine similarity of the two texts' sentence embeddings.
   Faster and smaller, but it mostly measures shared wording.
 
+Entailment also returns how well the attempt covers its target: the chance that
+the attempt implies all of it, discounted the same way. The score can't tell
+"they shall mount up" from "they shall mount up with wings as eagles", as the
+longer one implies the shorter. Coverage can, so it decides the grade.
+
 Run it on 127.0.0.1 only; it has no authentication.
 """
 
@@ -65,10 +70,12 @@ class Score(BaseModel):
 
 class BatchScores(BaseModel):
     scores: list[float]
+    # None for the embedding method, which can't tell the direction.
+    covered: list[float] | None
     model: str
 
 
-def entailment(pairs: list[Pair]) -> list[float]:
+def entailment(pairs: list[Pair]) -> tuple[list[float], list[float]]:
     # Both directions in one predict call.
     inputs = [(p.reference, p.attempt) for p in pairs] + [(p.attempt, p.reference) for p in pairs]
     probabilities = model.predict(inputs, apply_softmax=True, convert_to_numpy=True)
@@ -77,10 +84,14 @@ def entailment(pairs: list[Pair]) -> list[float]:
     # Either direction will do: a paraphrase is often a little broader or
     # narrower than its target ("book" for "treatise"). Requiring both fails
     # those, and a contradiction either way is already caught.
-    return [
-        float(max(f[ENTAILMENT], b[ENTAILMENT]) * (1 - max(f[CONTRADICTION], b[CONTRADICTION])))
-        for f, b in zip(forward, backward)
-    ]
+    scores, covered = [], []
+
+    for f, b in zip(forward, backward):
+        agrees = 1 - max(f[CONTRADICTION], b[CONTRADICTION])
+        scores.append(float(max(f[ENTAILMENT], b[ENTAILMENT]) * agrees))
+        covered.append(float(b[ENTAILMENT] * agrees))
+
+    return scores, covered
 
 
 def embedding(pairs: list[Pair]) -> list[float]:
@@ -93,14 +104,14 @@ def embedding(pairs: list[Pair]) -> list[float]:
     return (references * attempts).sum(dim=1).tolist()
 
 
-def similarities(pairs: list[Pair]) -> list[float]:
+def similarities(pairs: list[Pair]) -> tuple[list[float], list[float] | None]:
     if not pairs:
-        return []
+        return [], []
 
-    scores = entailment(pairs) if METHOD == "entailment" else embedding(pairs)
+    scores, covered = entailment(pairs) if METHOD == "entailment" else (embedding(pairs), None)
 
     # Cosine similarity can be negative; the app works with 0–1.
-    return [min(1.0, max(0.0, float(s))) for s in scores]
+    return [min(1.0, max(0.0, float(s))) for s in scores], covered
 
 
 @app.get("/health")
@@ -110,9 +121,11 @@ def health() -> dict[str, str]:
 
 @app.post("/similarity")
 def similarity(pair: Pair) -> Score:
-    return Score(score=similarities([pair])[0], model=MODEL_NAME)
+    return Score(score=similarities([pair])[0][0], model=MODEL_NAME)
 
 
 @app.post("/similarity/batch")
 def similarity_batch(request: BatchRequest) -> BatchScores:
-    return BatchScores(scores=similarities(request.pairs), model=MODEL_NAME)
+    scores, covered = similarities(request.pairs)
+
+    return BatchScores(scores=scores, covered=covered, model=MODEL_NAME)

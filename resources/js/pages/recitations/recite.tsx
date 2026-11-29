@@ -1,26 +1,30 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { Mic, Square } from 'lucide-react';
+import { ArrowRight, Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
 import { IndexCard } from '@/components/index-card';
 import { strictnessLabels } from '@/components/meaning-note';
 import { LiveWords } from '@/components/recitation-words';
+import { LiveKey } from '@/components/result-feedback';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useLeaveWarning } from '@/hooks/use-leave-warning';
 import { RecitationRun, initialRecitationState } from '@/lib/recitation-run';
 import type {
     RecitationPreferences,
     RecitationTarget,
 } from '@/lib/recitation-run';
-import { index as library } from '@/routes/library';
+import { withTranslation } from '@/lib/utils';
 import { show } from '@/routes/recitations';
 
 type Props = {
     title: string;
-    prompts: string[];
+    /** Prompts to answer one at a time. Empty to recite straight through. */
+    cards: (string | null)[];
+    source: string;
     target: RecitationTarget;
     is_esv: boolean;
     translation: string | null;
@@ -29,6 +33,10 @@ type Props = {
     preferences: RecitationPreferences;
     autostart: boolean;
 };
+
+// Space and H are shortcuts only when nothing else would use them.
+const USES_KEYS =
+    'button, a, input, textarea, select, [role="menu"], [role="dialog"]';
 
 const subscribeToOnline = (callback: () => void) => {
     window.addEventListener('online', callback);
@@ -42,7 +50,8 @@ const subscribeToOnline = (callback: () => void) => {
 
 export default function Recite({
     title,
-    prompts,
+    cards,
+    source,
     target,
     is_esv,
     translation,
@@ -56,6 +65,9 @@ export default function Recite({
     const [fakeTranscript, setFakeTranscript] = useState('');
     const fakeTranscriptRef = useRef('');
     const run = useRef<RecitationRun | null>(null);
+    // Starting over makes a new run. Only the first one starts by itself.
+    const [attempt, setAttempt] = useState(0);
+    const end = useRef<HTMLSpanElement>(null);
     // Meaning mode can be switched for this session only (§5.3).
     const [checkMeaning, setCheckMeaning] = useState(strictness === 'meaning');
     const strictnessOverride = useRef<string | undefined>(undefined);
@@ -77,30 +89,70 @@ export default function Recite({
         }
     }, [checkMeaning, strictness]);
 
+    const { phase, card } = state;
+    const listening = phase === 'listening';
+    const hasCards = cards.length > 0;
+    const several = cards.length > 1;
+    const isLast = !several || card === cards.length - 1;
+    const allowLeaving = useLeaveWarning(
+        ['listening', 'interrupted', 'submitting', 'failed'].includes(phase),
+        several
+            ? 'Leave this recitation? None of your answers will be graded.'
+            : 'Leave this recitation? It won’t be graded, and your recording will be lost.',
+    );
+
     useEffect(() => {
         const current = new RecitationRun({
             target,
+            // One card is like any other recitation.
+            cards: several ? cards.length : 0,
             preferences,
             onChange: setState,
-            onFinished: (id) => router.visit(show(id)),
+            onFinished: (id) => {
+                allowLeaving();
+                router.visit(show(id));
+            },
             fakeTranscript: () => fakeTranscriptRef.current,
+            clearFakeTranscript: () => {
+                fakeTranscriptRef.current = '';
+                setFakeTranscript('');
+            },
         });
 
         run.current = current;
 
         // Deferred so React's development double-mount doesn't start twice.
-        const timer = autostart
-            ? window.setTimeout(() => void current.start(), 0)
-            : undefined;
+        const timer =
+            autostart && attempt === 0
+                ? window.setTimeout(() => void current.start(), 0)
+                : undefined;
 
         return () => {
             window.clearTimeout(timer);
             current.dispose();
         };
-    }, [target, preferences, autostart]);
+    }, [
+        target,
+        cards.length,
+        several,
+        preferences,
+        autostart,
+        attempt,
+        allowLeaving,
+    ]);
 
-    const { phase } = state;
-    const listening = phase === 'listening';
+    // Keep the newest words in view on a long passage.
+    useEffect(() => {
+        if (listening) {
+            end.current?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [listening, state.judgments]);
+
+    const startOver = () => {
+        setState(initialRecitationState);
+        setAttempt((count) => count + 1);
+    };
+
     const exhausted = usage.exhausted || state.exhausted;
     const canStart = phase === 'ready' && online && !exhausted;
 
@@ -110,7 +162,10 @@ export default function Recite({
 
             if (
                 event.repeat ||
-                element.closest('button, a, input, textarea, select')
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                element.closest(USES_KEYS)
             ) {
                 return;
             }
@@ -119,7 +174,7 @@ export default function Recite({
                 event.preventDefault();
 
                 if (run.current && listening) {
-                    run.current.end();
+                    run.current.next();
                 } else if (run.current && canStart) {
                     void run.current.start(strictnessOverride.current);
                 }
@@ -138,9 +193,21 @@ export default function Recite({
             <Head title={`Recite ${title}`} />
 
             <div className="w-full space-y-5 p-4 sm:p-6">
+                <h1 className="sr-only">Recite {title}</h1>
+
+                {several && <CardProgress card={card} total={cards.length} />}
+
                 <IndexCard
                     reference={
-                        translation ? `${title} · ${translation}` : title
+                        hasCards ? source : withTranslation(title, translation)
+                    }
+                    prompt={
+                        hasCards && (
+                            // Read out when the card changes.
+                            <p aria-live="polite">
+                                {cards[card] ?? `Card ${card + 1}`}
+                            </p>
+                        )
                     }
                     footer={
                         state.settings && (
@@ -157,7 +224,10 @@ export default function Recite({
                 >
                     <div className="min-h-[8.1rem]">
                         {state.judgments.length > 0 ? (
-                            <LiveWords judgments={state.judgments} />
+                            <>
+                                <LiveWords judgments={state.judgments} />
+                                <span ref={end} className="scroll-mb-40" />
+                            </>
                         ) : (
                             <span className="text-muted-foreground">
                                 {emptyCardText(
@@ -169,13 +239,7 @@ export default function Recite({
                     </div>
                 </IndexCard>
 
-                {prompts.length > 0 && (
-                    <ol className="list-inside list-decimal space-y-1 rounded-lg border bg-card p-4 text-sm">
-                        {prompts.map((prompt, index) => (
-                            <li key={index}>{prompt}</li>
-                        ))}
-                    </ol>
-                )}
+                {state.judgments.length > 0 && <LiveKey />}
 
                 {state.hints.length > 0 && (
                     <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -214,25 +278,43 @@ export default function Recite({
                     </p>
                 )}
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-background py-3">
                     {listening && (
                         <>
                             <Button
                                 type="button"
                                 size="lg"
-                                onClick={() => run.current?.end()}
+                                onClick={() => run.current?.next()}
                             >
-                                <Square />
-                                End recitation
+                                {isLast ? <Square /> : <ArrowRight />}
+                                {nextLabel(several, isLast)}
                             </Button>
                             <Button
                                 type="button"
                                 size="lg"
                                 variant="outline"
+                                aria-busy={state.hinting}
+                                // A click doesn't take focus, so the space
+                                // bar still ends the recitation.
+                                onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => void run.current?.hint()}
                             >
+                                {state.hinting && <Spinner />}
                                 Hint
                             </Button>
+                            {several && (
+                                <Button
+                                    type="button"
+                                    size="lg"
+                                    variant="ghost"
+                                    onMouseDown={(event) =>
+                                        event.preventDefault()
+                                    }
+                                    onClick={() => run.current?.skipCard()}
+                                >
+                                    I don’t know
+                                </Button>
+                            )}
                             <span
                                 role="status"
                                 className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -242,7 +324,12 @@ export default function Recite({
                                     {formatTime(state.elapsedSeconds)}
                                 </span>
                                 {state.livePaused && (
-                                    <span>Live feedback is paused</span>
+                                    <span>
+                                        Live feedback is paused.{' '}
+                                        {isLast
+                                            ? 'End the recitation when you’re done.'
+                                            : 'Go to the next card when you’re done.'}
+                                    </span>
                                 )}
                             </span>
                         </>
@@ -274,13 +361,41 @@ export default function Recite({
                         </p>
                     )}
 
-                    {phase === 'failed' && (
+                    {phase === 'interrupted' && (
+                        <Button type="button" size="lg" onClick={startOver}>
+                            Start over
+                        </Button>
+                    )}
+
+                    {phase === 'interrupted' && (
+                        <Button
+                            type="button"
+                            size="lg"
+                            variant="outline"
+                            onClick={() => run.current?.submitInterrupted()}
+                        >
+                            Grade what I said
+                        </Button>
+                    )}
+
+                    {phase === 'failed' && state.canRetry && (
                         <Button
                             type="button"
                             size="lg"
                             onClick={() => run.current?.retry()}
                         >
                             Try again
+                        </Button>
+                    )}
+
+                    {phase === 'failed' && (
+                        <Button
+                            type="button"
+                            size="lg"
+                            variant={state.canRetry ? 'outline' : 'default'}
+                            onClick={startOver}
+                        >
+                            Start over
                         </Button>
                     )}
                 </div>
@@ -318,10 +433,30 @@ export default function Recite({
                     {online &&
                         !exhausted &&
                         phase === 'ready' &&
-                        'Press Start or the space bar, then recite from memory.'}
+                        (several
+                            ? 'Press Start or the space bar, then answer each card from memory, one at a time.'
+                            : 'Press Start or the space bar, then recite from memory.')}
                     {listening &&
-                        'Press the space bar to end, or H for a hint. A hinted word counts as missed.'}
+                        `Press the space bar ${isLast ? 'to end' : 'for the next card'}, or H for a hint. A hinted word counts as missed.`}
+                    {listening &&
+                        hasCards &&
+                        ' It’s fine to read the question aloud first.'}
                 </p>
+
+                {listening && several && card > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => run.current?.stopEarly()}
+                        >
+                            Stop after card {card}
+                        </Button>
+                        Only the cards before this one are graded.
+                    </div>
+                )}
 
                 {fakeServices.includes('whisper') && (
                     <div className="grid gap-2 rounded-lg border border-dashed p-4">
@@ -345,6 +480,37 @@ export default function Recite({
     );
 }
 
+function nextLabel(several: boolean, isLast: boolean) {
+    if (!isLast) {
+        return 'Next card';
+    }
+
+    return several ? 'Finish' : 'End recitation';
+}
+
+function CardProgress({ card, total }: { card: number; total: number }) {
+    return (
+        <div className="space-y-1.5">
+            <p className="font-semibold tabular-nums">
+                Card {card + 1} of {total}
+            </p>
+            <div
+                role="progressbar"
+                aria-label="Cards answered"
+                aria-valuemin={0}
+                aria-valuemax={total}
+                aria-valuenow={card}
+                className="h-1.5 overflow-hidden rounded-sm border bg-muted"
+            >
+                <div
+                    className="h-full bg-primary motion-safe:transition-[width]"
+                    style={{ width: `${(card / total) * 100}%` }}
+                />
+            </div>
+        </div>
+    );
+}
+
 function emptyCardText(listening: boolean, liveFeedback: boolean) {
     if (!liveFeedback) {
         return listening
@@ -362,7 +528,3 @@ function formatTime(seconds: number) {
 
     return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
-
-Recite.layout = {
-    breadcrumbs: [{ title: 'Library', href: library() }],
-};

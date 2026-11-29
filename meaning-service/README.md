@@ -16,6 +16,17 @@ The app does the rest before calling it: it modernizes archaic English
 (`resources/data/archaic.php`), and runs the guard checks for negation, names
 and word overlap.
 
+The score says whether the meaning _changed_, but not how much of it was
+_said_: "they shall mount up" scores 0.997 against "they shall mount up with
+wings as eagles", as the longer one implies it. So entailment also returns
+`covered`, the chance that the attempt implies all of its target: 0.001 here,
+and 0.997 for "they will soar on wings like eagles". The app uses it to set the
+grade, and so the next review. The embedding method can't tell the direction,
+so `covered` is null and a pass is graded Good.
+
+**After updating `app.py`, restart the service** (or `composer dev`). Until then
+`covered` is missing, and passes are graded Good.
+
 ## Run it
 
 ```sh
@@ -87,7 +98,7 @@ returns
 ```
 
 `POST /similarity/batch` takes `{ "pairs": [{ "reference": "…", "attempt": "…" }] }`
-(up to 200 pairs) and returns `{ "scores": [0.93, …], "model": "…" }`, in order.
-The app sends every clause of a recitation in one batch.
+(up to 200 pairs) and returns `{ "scores": [0.93, …], "covered": [0.91, …], "model": "…" }`, in order.
+The app sends a recitation's clauses in batches of up to 50.
 
 Scores are 0–1: entailment probabilities, or cosine similarity clamped to 0–1.

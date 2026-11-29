@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import InputError from '@/components/input-error';
 import { Label } from '@/components/ui/label';
+import { errorProps } from '@/lib/utils';
 
 const strictnessLevels = [
     {
@@ -18,7 +19,7 @@ const strictnessLevels = [
         value: 'meaning',
         title: 'Meaning',
         description:
-            'Graded like Standard first. If that fails, a recitation in your own words still passes when every part keeps its meaning. A missing name still fails, and a dropped “not” fails even when the other words match.',
+            'Graded like Standard first. If that fails, a recitation in your own words still passes when every part keeps its meaning. How much of the meaning you keep sets when it’s next due. Another name for the same person is fine, such as “God” for “the LORD.” A missing name still fails, and a dropped “not” fails even when the other words match.',
     },
 ];
 
@@ -49,7 +50,7 @@ export function GradingFields({
                             name="strictness"
                             value={level.value}
                             defaultChecked={strictness === level.value}
-                            className="mt-0.5 size-4 accent-primary"
+                            className="mt-0.5 size-4 shrink-0 accent-primary"
                         />
                         <span>
                             <span className="font-medium">{level.title}</span>
@@ -60,9 +61,8 @@ export function GradingFields({
                     </label>
                 ))}
                 <p className="text-sm text-muted-foreground">
-                    Meaning checks run on this computer and need the meaning
-                    service running. Without it, recitations are graded word for
-                    word.
+                    If the meaning check isn’t available, recitations are graded
+                    word for word, and the results say so.
                 </p>
                 <InputError message={errors.strictness} />
             </fieldset>
@@ -79,6 +79,7 @@ export function GradingFields({
                 </div>
                 <input
                     id="threshold"
+                    {...errorProps('threshold', errors.threshold)}
                     name="threshold"
                     type="range"
                     min={50}
@@ -90,9 +91,11 @@ export function GradingFields({
                     className="w-full accent-primary"
                 />
                 <p className="text-sm text-muted-foreground">
-                    Score below this and the item comes back soon.
+                    Score below this and the item comes back soon. Pass with 90%
+                    or more and it’s graded Good, or Easy if it’s perfect. A
+                    lower pass is Hard.
                 </p>
-                <InputError message={errors.threshold} />
+                <InputError id="threshold-error" message={errors.threshold} />
             </div>
         </>
     );

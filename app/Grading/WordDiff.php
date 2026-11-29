@@ -21,4 +21,22 @@ final readonly class WordDiff
         public bool $counts,
         public ?Forgiveness $forgiveness = null,
     ) {}
+
+    /**
+     * The question, read aloud before its answer (§6.2).
+     */
+    public static function prompt(string $spoken): self
+    {
+        return new self(WordStatus::Inserted, null, null, $spoken, false, Forgiveness::Prompt);
+    }
+
+    /**
+     * The same word, in a text that starts this many words further on.
+     */
+    public function movedBy(int $words): self
+    {
+        return $this->targetIndex === null
+            ? $this
+            : new self($this->status, $this->targetIndex + $words, $this->target, $this->spoken, $this->counts, $this->forgiveness);
+    }
 }

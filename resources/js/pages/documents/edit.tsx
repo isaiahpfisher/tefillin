@@ -5,7 +5,6 @@ import DocumentController from '@/actions/App/Http/Controllers/DocumentControlle
 import { DocumentEditor, draftSection } from '@/components/document-editor';
 import Heading from '@/components/heading';
 import { show } from '@/routes/documents';
-import { index as library } from '@/routes/library';
 
 type Props = {
     id: number;
@@ -70,7 +69,3 @@ export default function EditDocument({
         </>
     );
 }
-
-EditDocument.layout = {
-    breadcrumbs: [{ title: 'Library', href: library() }],
-};

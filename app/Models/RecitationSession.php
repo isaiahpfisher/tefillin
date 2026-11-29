@@ -25,13 +25,14 @@ use Illuminate\Support\Carbon;
  * @property int $threshold
  * @property list<int> $hinted
  * @property int $position
+ * @property array<int, array{text: string, seconds: float}>|null $answers What was heard for each card, by its place in unit_ids.
  * @property list<int>|null $attempt_ids
- * @property array{skipped: list<int>, out_of_order: list<int>}|null $outcome
+ * @property array{skipped: list<int>, out_of_order: list<int>, unanswered?: int}|null $outcome
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'passage_id', 'collection_id', 'unit_ids', 'strictness', 'threshold', 'hinted', 'position', 'attempt_ids', 'outcome', 'completed_at'])]
+#[Fillable(['user_id', 'passage_id', 'collection_id', 'unit_ids', 'strictness', 'threshold', 'hinted', 'position', 'answers', 'attempt_ids', 'outcome', 'completed_at'])]
 class RecitationSession extends Model
 {
     use HasUlids, MassPrunable;
@@ -49,11 +50,15 @@ class RecitationSession extends Model
     /**
      * The session's units in recitation order.
      *
-     * @return list<Unit>
+     * @return non-empty-list<Unit>
      */
     public function units(): array
     {
         $units = Unit::with('translation')->whereIn('id', $this->unit_ids)->get()->keyBy('id');
+
+        if ($this->unit_ids === []) {
+            throw new \RuntimeException('A recitation needs something to recite.');
+        }
 
         return array_map(fn (int $id) => $units->get($id) ?? throw new \RuntimeException("Unit {$id} no longer exists."), $this->unit_ids);
     }
@@ -98,6 +103,7 @@ class RecitationSession extends Model
             'threshold' => 'integer',
             'hinted' => 'array',
             'position' => 'integer',
+            'answers' => 'array',
             'attempt_ids' => 'array',
             'outcome' => 'array',
             'completed_at' => 'datetime',

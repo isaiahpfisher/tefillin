@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { DueLabel } from '@/components/due-label';
+import { EsvNotice } from '@/components/esv-notice';
 import { ItemActions } from '@/components/item-actions';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,9 +26,11 @@ type Section = {
 export default function ShowDocument({
     id,
     title,
+    is_esv,
     sections,
 }: {
     id: number;
+    is_esv: boolean;
     title: string;
     sections: Section[];
 }) {
@@ -84,6 +87,7 @@ export default function ShowDocument({
                                     </span>
                                     {section.passage.due_on && (
                                         <Link
+                                            aria-label={`History of ${section.title ?? title}`}
                                             href={passageHistory(
                                                 section.passage.id,
                                             )}
@@ -94,6 +98,7 @@ export default function ShowDocument({
                                     )}
                                     <Button asChild size="sm" variant="outline">
                                         <Link
+                                            aria-label={`Recite all of ${section.title ?? title}`}
                                             href={recite({
                                                 query: {
                                                     passage: section.passage.id,
@@ -108,7 +113,7 @@ export default function ShowDocument({
                         </div>
 
                         <ol className="divide-y rounded-lg border bg-card">
-                            {section.units.map((unit) => (
+                            {section.units.map((unit, index) => (
                                 <li
                                     key={unit.id}
                                     className="grid gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[1fr_auto]"
@@ -130,6 +135,7 @@ export default function ShowDocument({
                                         />
                                         {unit.due_on && (
                                             <Link
+                                                aria-label={`History of ${unit.prompt ?? `item ${index + 1}`}`}
                                                 href={unitHistory(unit.id)}
                                                 className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
                                             >
@@ -142,6 +148,7 @@ export default function ShowDocument({
                                             variant="outline"
                                         >
                                             <Link
+                                                aria-label={`Recite ${unit.prompt ?? `item ${index + 1}`}`}
                                                 href={recite({
                                                     query: {
                                                         units: [unit.id],
@@ -157,11 +164,9 @@ export default function ShowDocument({
                         </ol>
                     </section>
                 ))}
+
+                {is_esv && <EsvNotice />}
             </div>
         </>
     );
 }
-
-ShowDocument.layout = {
-    breadcrumbs: [{ title: 'Library', href: library() }],
-};

@@ -70,6 +70,31 @@ test('multiple references are separated by semicolons', function () {
         ->toBe([Book::Romans, Book::Psalms, Book::John]);
 });
 
+test('commas add verses or chapters', function (string $input, array $expected) {
+    expect(ranges($input))->toBe($expected);
+})->with([
+    'verses' => ['John 3:16,18', ['3:16-16', '3:18-18']],
+    'verses and ranges' => ['Rom 8:1-2, 28, 38-39', ['8:1-2', '8:28-28', '8:38-39']],
+    'chapters' => ['Ps 23, 24', ['23:1-6', '24:1-10']],
+    'a new chapter' => ['Rom 8:28, 12:1-2, 9', ['8:28-28', '12:1-2', '12:9-9']],
+    'after a range across chapters' => ['Rom 7:24-8:2, 5', ['7:24-25', '8:1-2', '8:5-5']],
+    'single-chapter books' => ['Jude 3, 24-25', ['1:3-3', '1:24-25']],
+]);
+
+test('a reference without a book uses the one before it', function () {
+    $references = ReferenceParser::parse('Rom 8:28; 12:1-2; Ps 23');
+
+    expect(array_map(fn (Reference $r) => $r->ranges[0]->label(), $references))
+        ->toBe(['Romans 8:28', 'Romans 12:1–2', 'Psalm 23']);
+});
+
+test('a comma can come before another book', function () {
+    $references = ReferenceParser::parse('John 3:16, 1 John 4:8-9, Ps 23');
+
+    expect(array_map(fn (Reference $r) => $r->ranges[0]->label(), $references))
+        ->toBe(['John 3:16', '1 John 4:8–9', 'Psalm 23']);
+});
+
 test('dash styles, spacing, and dotted verse separators are tolerated', function (string $input) {
     expect(ranges($input))->toBe(['8:28-39']);
 })->with(['Rom 8:28-39', 'Rom 8:28–39', 'Rom 8:28—39', 'Rom 8:28 - 39', 'Rom 8.28-39', 'rom. 8:28-39', 'Romans8:28-39']);
@@ -105,6 +130,8 @@ test('invalid references give clear errors', function (string $input, string $me
     'backwards' => ['Rom 8:39-28', '“Rom 8:39-28”: The range ends before it starts.'],
     'backwards across chapters' => ['Rom 8:1-7:2', '“Rom 8:1-7:2”: The range ends before it starts.'],
     'single-chapter verse too high' => ['Jude 30', '“Jude 30”: Jude has 25 verses.'],
+    'comma verse too high' => ['John 3:16,99', '“John 3:16,99”: John 3 has 36 verses.'],
+    'empty comma part' => ['John 3:16,,18', '“John 3:16,,18”: Couldn’t read the chapter and verse numbers.'],
     'garbage numbers' => ['Rom 8:28:3', '“Rom 8:28:3”: Couldn’t read the chapter and verse numbers.'],
 ]);
 

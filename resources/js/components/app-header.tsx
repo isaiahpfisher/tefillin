@@ -1,5 +1,4 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import { FakeServicesBadge } from '@/components/fake-services-badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -15,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { index as library } from '@/routes/library';
 import { index as progress } from '@/routes/progress';
-import type { BreadcrumbItem, NavItem } from '@/types';
+import type { NavItem } from '@/types';
 
 const navItems: NavItem[] = [
     { title: 'Today', href: dashboard() },
@@ -23,11 +22,7 @@ const navItems: NavItem[] = [
     { title: 'Progress', href: progress() },
 ];
 
-export function AppHeader({
-    breadcrumbs = [],
-}: {
-    breadcrumbs?: BreadcrumbItem[];
-}) {
+export function AppHeader() {
     const { auth, name } = usePage().props;
     const getInitials = useInitials();
     const { isCurrentOrParentUrl } = useCurrentUrl();
@@ -92,12 +87,6 @@ export function AppHeader({
                     </DropdownMenu>
                 </div>
             </div>
-
-            {breadcrumbs.length > 1 && (
-                <div className="flex h-12 items-center border-b text-muted-foreground">
-                    <Breadcrumbs breadcrumbs={breadcrumbs} />
-                </div>
-            )}
         </header>
     );
 }

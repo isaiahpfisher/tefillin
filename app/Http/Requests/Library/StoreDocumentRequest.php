@@ -36,6 +36,12 @@ class StoreDocumentRequest extends FormRequest
     {
         return [
             'title.required' => 'Give this text a title.',
+            'title.max' => 'Shorten the title to 255 characters or fewer.',
+            'sections.max' => 'That’s too many sections. Use 200 or fewer.',
+            'sections.*.title.max' => 'Shorten this section title to 255 characters or fewer.',
+            'sections.*.units.max' => 'This section has too many items. Use 1,000 or fewer.',
+            'sections.*.units.*.prompt.max' => 'Shorten this prompt to 2,000 characters or fewer.',
+            'sections.*.units.*.recitation_text.max' => 'Shorten this text to 20,000 characters, or split it.',
             'sections.required' => 'Add some text to memorize.',
             'sections.*.units.*.recitation_text.required' => 'Add the text to recite, or delete this item.',
         ];

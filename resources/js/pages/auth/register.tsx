@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { login } from '@/routes';
+import { login, privacy } from '@/routes';
 import { store } from '@/routes/register';
+import { errorProps } from '@/lib/utils';
 
 type Props = {
     passwordRules: string;
@@ -38,6 +39,7 @@ export default function Register({ passwordRules }: Props) {
                                 <Label htmlFor="name">Name</Label>
                                 <Input
                                     id="name"
+                                    {...errorProps('name', errors.name)}
                                     type="text"
                                     required
                                     autoFocus
@@ -47,6 +49,7 @@ export default function Register({ passwordRules }: Props) {
                                     placeholder="Full name"
                                 />
                                 <InputError
+                                    id="name-error"
                                     message={errors.name}
                                     className="mt-2"
                                 />
@@ -56,6 +59,7 @@ export default function Register({ passwordRules }: Props) {
                                 <Label htmlFor="email">Email address</Label>
                                 <Input
                                     id="email"
+                                    {...errorProps('email', errors.email)}
                                     type="email"
                                     required
                                     tabIndex={2}
@@ -63,13 +67,17 @@ export default function Register({ passwordRules }: Props) {
                                     name="email"
                                     placeholder="email@example.com"
                                 />
-                                <InputError message={errors.email} />
+                                <InputError
+                                    id="email-error"
+                                    message={errors.email}
+                                />
                             </div>
 
                             <div className="grid gap-2">
                                 <Label htmlFor="password">Password</Label>
                                 <PasswordInput
                                     id="password"
+                                    {...errorProps('password', errors.password)}
                                     required
                                     tabIndex={3}
                                     autoComplete="new-password"
@@ -77,7 +85,10 @@ export default function Register({ passwordRules }: Props) {
                                     placeholder="Password"
                                     passwordrules={passwordRules}
                                 />
-                                <InputError message={errors.password} />
+                                <InputError
+                                    id="password-error"
+                                    message={errors.password}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -86,6 +97,10 @@ export default function Register({ passwordRules }: Props) {
                                 </Label>
                                 <PasswordInput
                                     id="password_confirmation"
+                                    {...errorProps(
+                                        'password_confirmation',
+                                        errors.password_confirmation,
+                                    )}
                                     required
                                     tabIndex={4}
                                     autoComplete="new-password"
@@ -94,6 +109,7 @@ export default function Register({ passwordRules }: Props) {
                                     passwordrules={passwordRules}
                                 />
                                 <InputError
+                                    id="password_confirmation-error"
                                     message={errors.password_confirmation}
                                 />
                             </div>
@@ -109,9 +125,18 @@ export default function Register({ passwordRules }: Props) {
                             </Button>
                         </div>
 
+                        <p className="text-sm text-muted-foreground">
+                            When you recite, your voice is sent to an outside
+                            transcription service. Tefillin doesn’t keep the
+                            recording, but the service may.{' '}
+                            <TextLink href={privacy()} tabIndex={6}>
+                                How your recordings are handled
+                            </TextLink>
+                        </p>
+
                         <div className="text-center text-sm text-muted-foreground">
                             Already have an account?{' '}
-                            <TextLink href={login()} tabIndex={6}>
+                            <TextLink href={login()} tabIndex={7}>
                                 Log in
                             </TextLink>
                         </div>

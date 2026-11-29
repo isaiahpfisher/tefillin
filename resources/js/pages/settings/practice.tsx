@@ -14,7 +14,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { edit } from '@/routes/practice';
+import { errorProps } from '@/lib/utils';
 
 type Props = {
     translations: { id: number; code: string; name: string }[];
@@ -38,8 +38,6 @@ export default function Practice({ translations, settings, usage }: Props) {
         <>
             <Head title="Practice settings" />
 
-            <h1 className="sr-only">Practice settings</h1>
-
             <div className="space-y-6">
                 <Heading
                     variant="small"
@@ -54,40 +52,57 @@ export default function Practice({ translations, settings, usage }: Props) {
                 >
                     {({ processing, errors }) => (
                         <>
-                            <div className="grid gap-2">
-                                <Label htmlFor="default_translation_id">
-                                    Default translation
-                                </Label>
-                                <Select
-                                    name="default_translation_id"
-                                    defaultValue={String(
-                                        settings.default_translation_id,
-                                    )}
-                                >
-                                    <SelectTrigger
-                                        id="default_translation_id"
-                                        className="w-full"
+                            {translations.length > 1 ? (
+                                <div className="grid gap-2">
+                                    <Label htmlFor="default_translation_id">
+                                        Default translation
+                                    </Label>
+                                    <Select
+                                        name="default_translation_id"
+                                        defaultValue={String(
+                                            settings.default_translation_id,
+                                        )}
                                     >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {translations.map((translation) => (
-                                            <SelectItem
-                                                key={translation.id}
-                                                value={String(translation.id)}
-                                            >
-                                                {translation.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <p className="text-sm text-muted-foreground">
-                                    Selected first when you add scripture.
-                                </p>
-                                <InputError
-                                    message={errors.default_translation_id}
+                                        <SelectTrigger
+                                            id="default_translation_id"
+                                            {...errorProps(
+                                                'default_translation_id',
+                                                errors.default_translation_id,
+                                            )}
+                                            className="w-full"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {translations.map((translation) => (
+                                                <SelectItem
+                                                    key={translation.id}
+                                                    value={String(
+                                                        translation.id,
+                                                    )}
+                                                >
+                                                    {translation.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <p className="text-sm text-muted-foreground">
+                                        Selected first when you add scripture.
+                                    </p>
+                                    <InputError
+                                        id="default_translation_id-error"
+                                        message={errors.default_translation_id}
+                                    />
+                                </div>
+                            ) : (
+                                <input
+                                    type="hidden"
+                                    name="default_translation_id"
+                                    value={
+                                        settings.default_translation_id ?? ''
+                                    }
                                 />
-                            </div>
+                            )}
 
                             <GradingFields
                                 strictness={settings.strictness}
@@ -138,6 +153,10 @@ export default function Practice({ translations, settings, usage }: Props) {
                                         </Label>
                                         <Input
                                             id="auto_end_seconds"
+                                            {...errorProps(
+                                                'auto_end_seconds',
+                                                errors.auto_end_seconds,
+                                            )}
                                             name="auto_end_seconds"
                                             type="number"
                                             min={1}
@@ -152,6 +171,7 @@ export default function Practice({ translations, settings, usage }: Props) {
                                             seconds.
                                         </p>
                                         <InputError
+                                            id="auto_end_seconds-error"
                                             message={errors.auto_end_seconds}
                                         />
                                     </div>
@@ -162,6 +182,10 @@ export default function Practice({ translations, settings, usage }: Props) {
                                         </Label>
                                         <Input
                                             id="stall_seconds"
+                                            {...errorProps(
+                                                'stall_seconds',
+                                                errors.stall_seconds,
+                                            )}
                                             name="stall_seconds"
                                             type="number"
                                             min={10}
@@ -176,6 +200,7 @@ export default function Practice({ translations, settings, usage }: Props) {
                                             10–60 seconds.
                                         </p>
                                         <InputError
+                                            id="stall_seconds-error"
                                             message={errors.stall_seconds}
                                         />
                                     </div>
@@ -237,12 +262,3 @@ function UsageToday({ usage }: { usage: Props['usage'] }) {
         </div>
     );
 }
-
-Practice.layout = {
-    breadcrumbs: [
-        {
-            title: 'Practice settings',
-            href: edit(),
-        },
-    ],
-};

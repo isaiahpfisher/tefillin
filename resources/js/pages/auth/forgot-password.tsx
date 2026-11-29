@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { login } from '@/routes';
 import { email } from '@/routes/password';
+import { errorProps } from '@/lib/utils';
 
 export default function ForgotPassword({ status }: { status?: string }) {
     return (
@@ -28,6 +29,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                 <Label htmlFor="email">Email address</Label>
                                 <Input
                                     id="email"
+                                    {...errorProps('email', errors.email)}
                                     type="email"
                                     name="email"
                                     autoComplete="off"
@@ -35,7 +37,10 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                     placeholder="email@example.com"
                                 />
 
-                                <InputError message={errors.email} />
+                                <InputError
+                                    id="email-error"
+                                    message={errors.email}
+                                />
                             </div>
 
                             <div className="my-6 flex items-center justify-start">

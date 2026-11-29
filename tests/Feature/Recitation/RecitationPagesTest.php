@@ -55,7 +55,8 @@ test('the page shows the prompt, never the text, and creates no session', functi
     $response->assertInertia(fn (Assert $page) => $page
         ->component('recitations/recite')
         ->where('title', 'A question?')
-        ->where('prompts', [])
+        ->where('cards', ['A question?'])
+        ->where('source', 'My Catechism')
         ->where('target.unit_ids', [$this->unit->id])
         ->where('usage.exhausted', false));
 
@@ -74,7 +75,18 @@ test('a custom text with no prompt falls back to where it is from', function (?s
     'the document' => [null, 'My Catechism'],
 ]);
 
-test('a custom passage lists its prompts', function () {
+test('items without prompts are numbered, and recited straight through', function () {
+    $this->unit->update(['prompt' => null]);
+    $second = Unit::factory()->for($this->section)->for($this->user)->create(['position' => 2, 'prompt' => null, 'recitation_text' => 'Words here']);
+
+    $this->get(route('recitations.create', ['units' => [$this->unit->id, $second->id]]))
+        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', fn (string $title) => str_ends_with($title, ', parts 1–2')));
+
+    $this->get(route('recitations.create', ['units' => [$second->id]]))
+        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', fn (string $title) => str_ends_with($title, ', part 2')));
+});
+
+test('a custom passage has a card for each prompt', function () {
     $second = Unit::factory()->for($this->section)->for($this->user)->create(['position' => 2, 'prompt' => 'Another?', 'recitation_text' => 'Words here']);
     $passage = Passage::factory()->for($this->user)->create(['section_id' => $this->section->id, 'translation_id' => null, 'book' => null, 'chapter' => null, 'start_verse' => null, 'end_verse' => null]);
     $passage->units()->sync([$this->unit->id => ['position' => 1], $second->id => ['position' => 2]]);
@@ -82,11 +94,11 @@ test('a custom passage lists its prompts', function () {
     $this->get(route('recitations.create', ['passage' => $passage->id]))
         ->assertInertia(fn (Assert $page) => $page
             ->where('title', 'Part one')
-            ->where('prompts', ['A question?', 'Another?'])
+            ->where('cards', ['A question?', 'Another?'])
             ->where('target.passage_id', $passage->id));
 });
 
-test('a run of verses is titled by its range and needs no list of prompts', function () {
+test('a run of verses is titled by its range and has no cards', function () {
     $kjv = Translation::factory()->create(['code' => 'KJV']);
     $units = collect([1, 2, 3])->map(fn (int $verse) => Unit::factory()->scripture(Book::Romans, 8, $verse, $kjv)->for($this->user)->create());
 
@@ -94,7 +106,7 @@ test('a run of verses is titled by its range and needs no list of prompts', func
         ->assertInertia(fn (Assert $page) => $page
             ->where('title', 'Romans 8:1–3')
             ->where('translation', 'KJV')
-            ->where('prompts', []));
+            ->where('cards', []));
 });
 
 test('items that are not yours, or nothing at all, are not found', function () {

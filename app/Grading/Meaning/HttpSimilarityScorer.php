@@ -15,11 +15,32 @@ class HttpSimilarityScorer implements SimilarityScorer
         private int $timeout,
     ) {}
 
+    /** Under the service's limit, and few enough to score before the timeout. */
+    private const PAIRS_PER_REQUEST = 50;
+
     public function scores(array $pairs): Similarities
     {
-        if ($pairs === []) {
-            return new Similarities([], '');
+        $scores = [];
+        $covered = [];
+        $model = '';
+
+        foreach (array_chunk($pairs, self::PAIRS_PER_REQUEST) as $chunk) {
+            $batch = $this->batch($chunk);
+            array_push($scores, ...$batch->scores);
+            $covered = $covered === null || $batch->covered === null ? null : [...$covered, ...$batch->covered];
+            $model = $batch->model;
         }
+
+        return new Similarities($scores, $model, $covered);
+    }
+
+    /**
+     * @param  non-empty-list<array{reference: string, attempt: string}>  $pairs
+     *
+     * @throws SimilarityFailed
+     */
+    private function batch(array $pairs): Similarities
+    {
 
         try {
             $response = Http::timeout($this->timeout)
@@ -33,22 +54,31 @@ class HttpSimilarityScorer implements SimilarityScorer
             throw new SimilarityFailed("The meaning service returned HTTP {$response->status()}.");
         }
 
-        $scores = $response->json('scores');
         $model = $response->json('model');
+        // Missing from the embedding method, and from a service that hasn't
+        // been restarted since this was added.
+        $covered = $response->json('covered');
 
-        if (! is_array($scores) || ! array_is_list($scores) || count($scores) !== count($pairs)) {
+        return new Similarities(
+            $this->numbers($response->json('scores'), count($pairs)),
+            is_string($model) ? $model : '',
+            $covered === null ? null : $this->numbers($covered, count($pairs)),
+        );
+    }
+
+    /**
+     * @return list<float> Each from 0 to 1.
+     *
+     * @throws SimilarityFailed
+     */
+    private function numbers(mixed $values, int $count): array
+    {
+        if (! is_array($values) || ! array_is_list($values) || count($values) !== $count) {
             throw new SimilarityFailed('The meaning service returned the wrong number of scores.');
         }
 
-        foreach ($scores as $score) {
-            if (! is_int($score) && ! is_float($score)) {
-                throw new SimilarityFailed('The meaning service returned a malformed score.');
-            }
-        }
-
-        return new Similarities(
-            array_map(fn (int|float $score) => min(1.0, max(0.0, (float) $score)), $scores),
-            is_string($model) ? $model : '',
-        );
+        return array_map(fn (mixed $value) => is_int($value) || is_float($value)
+            ? min(1.0, max(0.0, (float) $value))
+            : throw new SimilarityFailed('The meaning service returned a malformed score.'), $values);
     }
 }

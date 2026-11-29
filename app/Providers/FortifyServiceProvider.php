@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -81,6 +82,15 @@ class FortifyServiceProvider extends ServiceProvider
 
             return Limit::perMinute(5)->by($throttleKey);
         });
+
+        // Each account gets its own transcription allowance, so limit how many
+        // one address can create (§12). It's on every Fortify route, as the
+        // sign-up route can't be given its own middleware.
+        RateLimiter::for('sign-up', fn (Request $request) => $request->routeIs('register.store')
+            ? Limit::perHour(20)->by('sign-up|'.$request->ip())->response(fn () => throw ValidationException::withMessages([
+                'email' => 'Too many sign-up attempts from your network. Try again in an hour.',
+            ]))
+            : Limit::none());
 
     }
 }

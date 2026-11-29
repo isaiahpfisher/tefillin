@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { store } from '@/routes/password/confirm';
+import { errorProps } from '@/lib/utils';
 
 export default function ConfirmPassword() {
     return (
@@ -18,13 +19,17 @@ export default function ConfirmPassword() {
                             <Label htmlFor="password">Password</Label>
                             <PasswordInput
                                 id="password"
+                                {...errorProps('password', errors.password)}
                                 name="password"
                                 placeholder="Password"
                                 autoComplete="current-password"
                                 autoFocus
                             />
 
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="flex items-center">

@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
+import { errorProps } from '@/lib/utils';
 
 type Props = {
     status?: string;
@@ -33,6 +34,7 @@ export default function Login({ status, canResetPassword }: Props) {
                                 <Label htmlFor="email">Email address</Label>
                                 <Input
                                     id="email"
+                                    {...errorProps('email', errors.email)}
                                     type="email"
                                     name="email"
                                     required
@@ -41,7 +43,10 @@ export default function Login({ status, canResetPassword }: Props) {
                                     autoComplete="email"
                                     placeholder="email@example.com"
                                 />
-                                <InputError message={errors.email} />
+                                <InputError
+                                    id="email-error"
+                                    message={errors.email}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -59,13 +64,17 @@ export default function Login({ status, canResetPassword }: Props) {
                                 </div>
                                 <PasswordInput
                                     id="password"
+                                    {...errorProps('password', errors.password)}
                                     name="password"
                                     required
                                     tabIndex={2}
                                     autoComplete="current-password"
                                     placeholder="Password"
                                 />
-                                <InputError message={errors.password} />
+                                <InputError
+                                    id="password-error"
+                                    message={errors.password}
+                                />
                             </div>
 
                             <div className="flex items-center space-x-3">

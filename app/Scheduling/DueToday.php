@@ -3,17 +3,19 @@
 namespace App\Scheduling;
 
 use App\Models\Passage;
-use App\Models\ReviewState;
 use App\Models\Unit;
 use App\Models\User;
 use App\Recitation\RecitationPrompts;
 use App\Support\PracticeDay;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /**
- * Everything due on the home screen (§7.1): due units grouped into runs of
- * adjacent verses or items, then due passages as their own items. No lead-in
- * verses are added, and each run stays within one chapter or section (§6.1).
+ * Everything due on the home screen (§7.1): due passages, then due units
+ * grouped into runs of adjacent verses or items. Passages come first because
+ * reciting one also reviews its units, so they needn't be recited twice. No
+ * lead-in verses are added, and each run stays within one chapter or section
+ * (§6.1).
  */
 class DueToday
 {
@@ -25,8 +27,8 @@ class DueToday
         $today = $user->today();
 
         return [
-            ...$this->runs($this->dueUnits($user, $today)),
             ...$this->passages($user, $today),
+            ...$this->runs($this->dueUnits($user, $today)),
         ];
     }
 
@@ -122,22 +124,44 @@ class DueToday
             ->active()
             ->whereHas('reviewState', fn (Builder $query) => $this->dueBy($query, $today))
             ->with(['translation', 'section.document'])
-            ->withCount('units')
+            ->withCount(['units', 'units as due_units_count' => fn (Builder $query) => $query
+                ->whereNull('units.archived_at')
+                ->whereHas('reviewState', fn (Builder $state) => $this->dueBy($state, $today))])
             ->get()
-            ->sortBy([['translation_id', 'asc'], ['book', 'asc'], ['chapter', 'asc'], ['start_verse', 'asc'], ['section_id', 'asc']]);
+            ->sort(fn (Passage $a, Passage $b) => $this->passageSortKey($a) <=> $this->passageSortKey($b));
 
         return array_values($passages->map(fn (Passage $passage) => [
             'key' => "passage-{$passage->id}",
             'title' => "Recite all of {$passage->label()}",
-            'detail' => $passage->isScripture()
-                ? $this->count((int) $passage->getAttribute('units_count'), 'verse').' · '.$passage->translation?->code
-                : $this->count((int) $passage->getAttribute('units_count'), 'item').' · '.$passage->section?->document?->title,
+            'detail' => $this->passageDetail($passage),
             'query' => ['passage' => $passage->id],
         ])->all());
     }
 
     /**
-     * @param  Builder<ReviewState>  $query
+     * The same order as units: scripture in Bible order, then custom texts.
+     *
+     * @return list<int>
+     */
+    private function passageSortKey(Passage $passage): array
+    {
+        return $passage->isScripture()
+            ? [0, (int) $passage->translation_id, (int) $passage->book?->value, (int) $passage->chapter, (int) $passage->start_verse, (int) $passage->end_verse]
+            : [1, (int) $passage->section?->document_id, (int) $passage->section?->position, 0, 0, 0];
+    }
+
+    private function passageDetail(Passage $passage): string
+    {
+        $noun = $passage->isScripture() ? 'verse' : 'item';
+        $source = $passage->isScripture() ? $passage->translation?->code : $passage->section?->document?->title;
+        $due = (int) $passage->getAttribute('due_units_count');
+        $detail = $this->count((int) $passage->getAttribute('units_count'), $noun).' · '.$source;
+
+        return $due === 0 ? $detail : $detail.' · also reviews '.$this->count($due, "due {$noun}");
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
      */
     private function dueBy(Builder $query, PracticeDay $today): void
     {

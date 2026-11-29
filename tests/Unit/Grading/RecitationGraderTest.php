@@ -146,18 +146,19 @@ test('reference words are not forgiven without a book to match, or mid-recitatio
 });
 
 // §5.6–5.7, with the spec's example at T = 95.
-test('grade bands are relative to the threshold', function (int $correct, int $total, int $threshold, Grade $grade) {
+test('a pass is Good from 90%, and Hard only below that', function (int $correct, int $total, int $threshold, Grade $grade) {
     expect(Grade::for($correct, $total, $threshold))->toBe($grade);
 })->with([
     'below threshold' => [94, 100, 95, Grade::Again],
-    'at threshold' => [95, 100, 95, Grade::Hard],
-    'at midpoint' => [195, 200, 95, Grade::Hard],
-    'just above midpoint' => [196, 200, 95, Grade::Good],
-    'just below perfect' => [99, 100, 95, Grade::Good],
+    'at a threshold over 90' => [95, 100, 95, Grade::Good],
+    'one mistake in a verse' => [29, 30, 95, Grade::Good],
     'perfect' => [100, 100, 95, Grade::Easy],
-    'threshold 100, perfect' => [10, 10, 100, Grade::Easy],
-    'threshold 100, one error' => [9, 10, 100, Grade::Again],
-    'threshold 80, midpoint' => [90, 100, 80, Grade::Hard],
+    'at a lower threshold' => [80, 100, 80, Grade::Hard],
+    'just under 90' => [899, 1000, 80, Grade::Hard],
+    'exactly 90' => [9, 10, 80, Grade::Good],
+    'exactly the threshold, at 90' => [90, 100, 90, Grade::Good],
+    'just under a threshold of 90' => [899, 1000, 90, Grade::Again],
+    'a threshold of 100' => [99, 100, 100, Grade::Again],
 ]);
 
 test('short units get no special handling: one error can fail them', function () {
@@ -252,4 +253,13 @@ test('a long passage grades in reasonable time', function () {
 
     expect($result->errors)->toBe(0)
         ->and(microtime(true) - $start)->toBeLessThan(5.0);
+});
+
+test('saying "can\'t" for "can" is an error, not a self-correction', function (Strictness $strictness) {
+    expect(grade('we can serve God', 'we can\'t serve God', $strictness)->errors)->toBe(1)
+        ->and(grade('we cannot serve God', 'we can serve God', $strictness)->errors)->toBe(1);
+})->with([Strictness::Standard, Strictness::Meaning, Strictness::Verbatim]);
+
+test('a whole word said and then corrected is still forgiven', function () {
+    expect(grade('have everlasting life', 'have eternal everlasting life', Strictness::Standard)->errors)->toBe(0);
 });

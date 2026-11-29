@@ -6,7 +6,7 @@ import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { edit } from '@/routes/security';
+import { errorProps } from '@/lib/utils';
 
 // oxfmt-ignore
 type Props = {
@@ -20,8 +20,6 @@ export default function Security(props: Props) {
     return (
         <>
             <Head title="Security settings" />
-
-            <h1 className="sr-only">Security settings</h1>
 
             <div className="space-y-6">
                 <Heading
@@ -61,6 +59,10 @@ export default function Security(props: Props) {
 
                                 <PasswordInput
                                     id="current_password"
+                                    {...errorProps(
+                                        'current_password',
+                                        errors.current_password,
+                                    )}
                                     ref={currentPasswordInput}
                                     name="current_password"
                                     className="mt-1 block w-full"
@@ -68,7 +70,10 @@ export default function Security(props: Props) {
                                     placeholder="Current password"
                                 />
 
-                                <InputError message={errors.current_password} />
+                                <InputError
+                                    id="current_password-error"
+                                    message={errors.current_password}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -76,6 +81,7 @@ export default function Security(props: Props) {
 
                                 <PasswordInput
                                     id="password"
+                                    {...errorProps('password', errors.password)}
                                     ref={passwordInput}
                                     name="password"
                                     className="mt-1 block w-full"
@@ -84,7 +90,10 @@ export default function Security(props: Props) {
                                     passwordrules={props.passwordRules}
                                 />
 
-                                <InputError message={errors.password} />
+                                <InputError
+                                    id="password-error"
+                                    message={errors.password}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -94,6 +103,10 @@ export default function Security(props: Props) {
 
                                 <PasswordInput
                                     id="password_confirmation"
+                                    {...errorProps(
+                                        'password_confirmation',
+                                        errors.password_confirmation,
+                                    )}
                                     name="password_confirmation"
                                     className="mt-1 block w-full"
                                     autoComplete="new-password"
@@ -102,6 +115,7 @@ export default function Security(props: Props) {
                                 />
 
                                 <InputError
+                                    id="password_confirmation-error"
                                     message={errors.password_confirmation}
                                 />
                             </div>
@@ -121,12 +135,3 @@ export default function Security(props: Props) {
         </>
     );
 }
-
-Security.layout = {
-    breadcrumbs: [
-        {
-            title: 'Security settings',
-            href: edit(),
-        },
-    ],
-};

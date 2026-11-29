@@ -76,6 +76,7 @@ export default function Chapter({
                                         />
                                         {passage.due_on && (
                                             <Link
+                                                aria-label={`History of ${passage.label}`}
                                                 href={passageHistory(
                                                     passage.id,
                                                 )}
@@ -90,6 +91,7 @@ export default function Chapter({
                                             variant="outline"
                                         >
                                             <Link
+                                                aria-label={`Recite ${passage.label}`}
                                                 href={recite({
                                                     query: {
                                                         passage: passage.id,
@@ -140,6 +142,7 @@ export default function Chapter({
                                     />
                                     {verse.due_on && (
                                         <Link
+                                            aria-label={`History of verse ${verse.verse}`}
                                             href={unitHistory(verse.id)}
                                             className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
                                         >
@@ -148,6 +151,7 @@ export default function Chapter({
                                     )}
                                     <Button asChild size="sm" variant="outline">
                                         <Link
+                                            aria-label={`Recite verse ${verse.verse}`}
                                             href={recite({
                                                 query: { units: [verse.id] },
                                             })}
@@ -173,7 +177,3 @@ export default function Chapter({
         </>
     );
 }
-
-Chapter.layout = {
-    breadcrumbs: [{ title: 'Library', href: index() }],
-};

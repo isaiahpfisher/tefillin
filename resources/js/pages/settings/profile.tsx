@@ -6,8 +6,8 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { edit } from '@/routes/profile';
 import type { Auth } from '@/types';
+import { errorProps } from '@/lib/utils';
 
 type PageProps = {
     auth: Auth;
@@ -19,8 +19,6 @@ export default function Profile({ timezones }: { timezones: string[] }) {
     return (
         <>
             <Head title="Profile settings" />
-
-            <h1 className="sr-only">Profile settings</h1>
 
             <div className="space-y-6">
                 <Heading
@@ -43,6 +41,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
 
                                 <Input
                                     id="name"
+                                    {...errorProps('name', errors.name)}
                                     className="mt-1 block w-full"
                                     defaultValue={auth.user.name}
                                     name="name"
@@ -52,6 +51,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
                                 />
 
                                 <InputError
+                                    id="name-error"
                                     className="mt-2"
                                     message={errors.name}
                                 />
@@ -62,6 +62,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
 
                                 <Input
                                     id="email"
+                                    {...errorProps('email', errors.email)}
                                     type="email"
                                     className="mt-1 block w-full"
                                     defaultValue={auth.user.email}
@@ -72,6 +73,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
                                 />
 
                                 <InputError
+                                    id="email-error"
                                     className="mt-2"
                                     message={errors.email}
                                 />
@@ -82,6 +84,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
 
                                 <select
                                     id="timezone"
+                                    {...errorProps('timezone', errors.timezone)}
                                     name="timezone"
                                     defaultValue={auth.user.timezone}
                                     className="mt-1 flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
@@ -99,6 +102,7 @@ export default function Profile({ timezones }: { timezones: string[] }) {
                                 </p>
 
                                 <InputError
+                                    id="timezone-error"
                                     className="mt-2"
                                     message={errors.timezone}
                                 />
@@ -121,12 +125,3 @@ export default function Profile({ timezones }: { timezones: string[] }) {
         </>
     );
 }
-
-Profile.layout = {
-    breadcrumbs: [
-        {
-            title: 'Profile settings',
-            href: edit(),
-        },
-    ],
-};

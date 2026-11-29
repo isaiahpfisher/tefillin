@@ -66,3 +66,10 @@ test('single-chapter books are identified', function () {
 
     expect(array_values($single))->toBe([Book::Obadiah, Book::Philemon, Book::SecondJohn, Book::ThirdJohn, Book::Jude]);
 });
+
+test('the Old Testament ends with Malachi', function () {
+    expect(Book::Genesis->isOldTestament())->toBeTrue()
+        ->and(Book::Malachi->isOldTestament())->toBeTrue()
+        ->and(Book::Matthew->isOldTestament())->toBeFalse()
+        ->and(count(array_filter(Book::cases(), fn (Book $book) => $book->isOldTestament())))->toBe(39);
+});

@@ -1,6 +1,6 @@
 # Tefillin — Product Specification
 
-_Draft v1.4 · October 30, 2026_
+_Draft v1.6 · November 29, 2026_
 
 ## 1. Overview
 
@@ -96,15 +96,18 @@ Principles:
 
 ### 4.2 Supported translations (v1)
 
-- **ESV** — fetched from the ESV API by the server (§4.3).
+- **ESV** — off until there's an ESV API account (`ESV_ENABLED`). While it's off, it isn't offered and the server refuses it. When on, it's fetched from the ESV API by the server (§4.3).
 - **Public-domain translations** (e.g., KJV, WEB, BSB) — seeded into the database at deploy time.
 
 ### 4.3 ESV handling
+
+Except for the notice, which custom texts marked as ESV also need (§4.5), this applies only when ESV is on (§4.2).
 
 - ESV text is **fetched from the ESV API by the server when needed**, and the library never stores it. Our ESV API key is held server-side. The one exception is attempt history: each ESV attempt keeps the user's transcript and the word-level comparison, including the target words, so the diff can be shown later (§8.1).
 - Fetched text may be held in memory for the duration of a single request or recitation, then discarded.
 - Per Crossway's terms, a single request may not exceed **500 verses or half a book**, whichever is less. Because sessions are capped at one chapter (§6.1), this is rarely hit, but the app must block creation of any ESV passage that would exceed the limit.
 - Every screen displaying ESV text must show the **ESV copyright notice** and a **link to www.esv.org** (e.g., as a footer), and identify the text as ESV.
+- The ESV moves 16 verses to footnotes, such as Matthew 17:21, so its API has no text for them. They're left out of ESV passages and can't be added alone.
 - Use must remain non-commercial.
 
 > Note: Attempt history stores the words of each ESV attempt, which goes beyond fetch-on-demand; confirm this is permitted when re-verifying the terms. Crossway's terms also state users may not copy or download more than 500 ESV verses or more than half of any book. The fetch-on-demand approach is intended to stay within these terms; re-verify against current terms before release.
@@ -113,7 +116,7 @@ Principles:
 
 Two batch-friendly methods:
 
-1. **Type references** — e.g., `Rom 8:28–39; Ps 23; John 1:1–14`. Common book abbreviations are parsed. Multiple references separated by semicolons.
+1. **Type references** — e.g., `Rom 8:28–39; Ps 23; John 1:1–14`. Common book abbreviations are parsed. Multiple references are separated by semicolons or commas. `John 3:16,18` adds two verses, `Ps 23, 24` adds two chapters, and a reference without a book uses the one before it (`Rom 8:28; 12:1–2`).
 2. **Browse** — pick a book, then check off chapters or verse ranges.
 
 What an addition creates:
@@ -129,6 +132,8 @@ What an addition creates:
 ### 4.5 Custom texts
 
 **Input formats (v1):** pasted text, `.txt`, `.md`. No `.docx` or `.pdf`.
+
+**Verses as custom texts:** a prompt that's a reference to one verse ("Psalm 1:1") only labels the verse. It isn't a question (§6.2), so those verses are recited straight through like other scripture, and their reference is ignored if spoken. Users mark ESV text by putting "ESV" in the title. Every screen that shows it then has the notice and link (§4.3), even while ESV is off. Text the user adds is stored like any custom text.
 
 **Structure:** document → section (optional) → unit. Each unit has:
 
@@ -199,9 +204,41 @@ Because grades cannot be overridden, these rules carry significant weight. The s
 - is close to word perfect (at least 90% of its words right), and passes as is; or
 - passes the guard checks and scores at least the translation's threshold for meaning.
 
-The guard checks catch what a meaning model can miss: no hinted word in the clause; at least half of the unit's meaningful words said; the same negation (_not, no, never, nor, neither, none, nothing…_), said in the clause or the one next to it; and every name in the unit said. The meaning score comes from an entailment (NLI) model run locally by `meaning-service/` (sentence-transformers): the chance that either text implies the other, times the chance that neither contradicts it. It is computed after archaic English is modernized on both sides (_thou knowest_ → _you know_; list in `resources/data/archaic.php`). Moved words count where they were said (_have I not_ for _have not I_). Entailment scores land near 0 or 1, so the threshold matters little; the default is 0.85, and each translation can have its own; `php artisan meaning:calibrate` tunes them against labelled recitations.
+The guard checks catch what a meaning model can miss: no hinted word in the clause; at least half of the unit's meaningful words said; the same negation (_not, no, never, nor, neither, none, nothing…_), said in the clause or the one next to it; and every name in the unit said, or another name that clearly means the same (below). The meaning score comes from an entailment (NLI) model run locally by `meaning-service/` (sentence-transformers): the chance that either text implies the other, times the chance that neither contradicts it. It is computed after archaic English is modernized on both sides (_thou knowest_ → _you know_; list in `resources/data/archaic.php`). Moved words count where they were said (_have I not_ for _have not I_). Entailment scores land near 0 or 1, so the threshold matters little; the default is 0.85, and each translation can have its own; `php artisan meaning:calibrate` tunes them against labelled recitations.
 
-A unit whose clauses all pass is graded **Good**, whatever its accuracy, and the accuracy still shows the wording. A unit that passed on its words with mistakes is still checked for negation: one that dropped or added a _not_ (_should perish_ for _should not perish_) is graded **Again**, and so is its passage. A passage that failed is graded Good once every unit passes in order. A skipped or out-of-order unit is never excused. If the meaning service can't be reached, the word grade stands and the results say so. The verdict, clause by clause, is stored with the attempt (§8.1).
+**Names that mean the same.** Saying one of these isn't a missing name. The model can't be relied on to tell names apart (it scores "the Lord our Father and God Jesus Christ" the same as the two the other way round), so a swap is accepted only where it's clear who is meant (`SameNames`):
+
+| In the text                                                      | Also accepted                                                                                                                |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| _LORD_ or _GOD_ in capitals, and _Lord GOD_                      | _God, the Lord, Yahweh, Jehovah, the Almighty_. _The LORD your God_ is the same as _God_                                     |
+| _Lord_ without capitals in the Old Testament, with no _LORD_ too | The same. Text copied from a website often loses its capitals. The book comes from the verse, or its reference (§4.5)        |
+| Any other _Lord_, such as _James the Lord's brother_             | Nothing else: in the New Testament it's often Jesus                                                                          |
+| _God_                                                            | _Yahweh, Jehovah, the Almighty_. Also _the Lord_, in the Old Testament or if the text has no other _Lord, Jesus_ or _Christ_ |
+| _Jesus_ or _Christ_                                              | Each other. _The Christ_ is a title, so only _the Messiah_ is accepted for it                                                |
+| _Holy Ghost_                                                     | _Holy Spirit_, and the reverse                                                                                               |
+| Names in `resources/data/names.php`                              | Other forms, such as _Peter_ for _Cephas_ or _Isaiah_ for _Esaias_                                                           |
+
+This applies only in Meaning mode. The words still show as rewording.
+
+**How much meaning was kept sets the grade**, and so when the item is next due. The meaning score can't measure this. It's high whenever either text implies the other, and a whole verse implies a shorter version of itself, so leaving half a verse out still scores near 1. Instead, the service also returns **coverage**: the chance that what was said implies all of the target, discounted for contradiction the same way. Every clause with a mistake is measured, even in a unit that passed on its words. A clause counts for its coverage or its share of words said right, whichever is higher. Clauses are averaged by length.
+
+| Grade     | Meaning kept                                                |
+| --------- | ----------------------------------------------------------- |
+| **Again** | below 75%: too much was left out (`MEANING_MIN_KEPT`)       |
+| **Hard**  | 75% to < 90%                                                |
+| **Good**  | 90% or more                                                 |
+| **Easy**  | 98% or more, with every part complete (`MEANING_EASY_FROM`) |
+
+- A unit that failed on its words passes only if every clause passes the checks above, whatever its total. A clause that changed the meaning fails it.
+- A unit that passed on its words gets the better of its word grade and its meaning grade, so a closer recitation is never due sooner than a looser one.
+- Hinted words and missing names are never put down to rewording.
+- Meaning never lowers a grade, with one exception: a dropped or added _not_ (_should perish_ for _should not perish_) is graded **Again**, however close the words, and so is its passage.
+- A passage is graded the same way across all its units, if every unit passes in order. A skipped or out-of-order unit is never excused.
+- Accuracy still shows the wording. The results show how much meaning was kept when it set the grade, and only fully covered clauses are shown as rewording.
+- If the service can't be reached, the word grade stands, and if meaning was needed to pass, the results say so. If it can't measure coverage (the embedding method), a pass on meaning is graded Good.
+- FSRS still uses the four grades (§3.2). Intervals aren't adjusted further by the percentage, so verses graded alike still come due together (§7.1).
+
+These levels were checked against the 46 labelled seed recitations with `nli-deberta-v3-base`: the 23 correct ones kept 93–100% and were graded Good or Easy, and all 23 incorrect ones were graded Again. The verdict, clause by clause, is stored with the attempt (§8.1).
 
 **Standard-mode function words (fixed list):**
 
@@ -217,12 +254,13 @@ The list is deliberately small. Prepositions (_in, to, unto, by, with_) and pron
 | **Wrong word, then corrected** | "have eternal… everlasting life"                   | Error            | Correct                                 |
 | **Insertion**                  | "For God so _very much_ loved the world"           | Error (per word) | Error (per word), except function words |
 
-The aligner finds the best match to the target and ignores repeated phrases from restarts.
+The aligner finds the best match to the target and ignores repeated phrases from restarts. Half of a contraction is never a self-correction: "we can't" for "we can" is an error.
 
 ### 5.5 Hints
 
 - During a recitation, a "next word" key reveals the next word. The browser requests it from the server, one word at a time.
-- **Each hinted word counts as missed.**
+- **Each hinted word counts as missed.** Only one hint loads at a time, so pressing twice can't cost two words.
+- If live feedback isn't working, the browser sends the recording so far, so the hint starts from where the user is.
 
 ### 5.6 Accuracy formula
 
@@ -234,16 +272,16 @@ accuracy = max(0, (target_words − errors) / target_words)
 ### 5.7 Threshold and grade bands
 
 - The user sets an **accuracy threshold**. Default: **95%** for Verbatim and Standard.
-- Grades are banded relative to the threshold `T`:
+- A score below the threshold `T` fails. Passing scores are graded:
 
-| Grade     | Accuracy                   |
-| --------- | -------------------------- |
-| **Again** | < T                        |
-| **Hard**  | T to (T + (100 − T) / 2)   |
-| **Good**  | above the midpoint, < 100% |
-| **Easy**  | 100%                       |
+| Grade     | Accuracy                              |
+| --------- | ------------------------------------- |
+| **Again** | < T                                   |
+| **Hard**  | T to < 90% (only when T is below 90%) |
+| **Good**  | 90% to < 100%, and at least T         |
+| **Easy**  | 100%                                  |
 
-Example at T = 95%: Again < 95%, Hard 95–97.5%, Good 97.5–<100%, Easy = 100%.
+Examples: at T = 95%, Again < 95%, Good 95–<100%, Easy = 100%. At T = 80%, Again < 80%, Hard 80–<90%, Good 90–<100%, Easy = 100%. One mistake in a passing 30-word verse (96.7%) is Good. In Meaning mode, how much meaning was kept can raise the grade or pass a unit that failed (§5.3).
 
 - **No special handling for short units.** In short verses a single error may drop the score below threshold; this is accepted.
 
@@ -268,15 +306,17 @@ When a passage is recited as a whole:
     - Live text comes from the browser, so it's used only for the display and the hint position, never for grading.
     - No vocabulary is sent with the stream, since the browser could read it (§12).
     - Without a provider that can stream, live feedback stays paused.
-- **Final transcript:** when the recitation ends, the browser uploads the complete recording. The server transcribes it, grades it, updates schedules, and returns the results. This is the only transcript that is graded and stored.
+- **Cards (§6.2):** each answer is uploaded and transcribed while the next is being given. Its transcript is kept with the session only until everything is graded together, or the abandoned session is deleted. Nothing is graded if an answer is missing. The browser sends failed answers again at the end. Each answer counts towards the daily allowance when it's transcribed, even if the recitation is abandoned.
+- **Final transcript:** otherwise, when the recitation ends, the browser uploads the complete recording. The server transcribes it, grades it, updates schedules, and returns the results. This is the only transcript that is graded and stored.
 - **Audio handling:** the server never persists audio. Any temporary file used for the API call is deleted as soon as the request completes (§8.1).
 - **Vocabulary biasing:** Whisper's prompt may contain proper nouns and archaic words drawn from the target passage, **never the passage text itself** (see §12).
 - **Failure handling:**
+    - **Microphone lost mid-recitation:** recording stops and nothing is graded. The user can start over or have what was recorded graded.
     - **Offline at start:** the Start button is disabled with a "No connection" message.
     - **Live request fails mid-recitation:** recording continues; the live display pauses with a small indicator. Live failures never affect grading.
-    - **Final request fails:** the browser retries automatically (up to 3 times). It keeps the recording in memory, so if retries fail the user can press **"Try again"** to resubmit without reciting again. If the user leaves the page instead, the attempt is **discarded, not graded** and the schedule is unchanged. A transcription failure must never be scored as a memory failure.
-- **Usage quota:** because we pay for transcription, each user has a **daily transcription allowance** (default 60 minutes of recorded audio, configurable server-side). Live interim requests don't count against it; only the length of recorded audio does. When the allowance is used up, Start is disabled until the next day with a clear message. The settings page shows usage for the day.
-- **Rate limiting:** the transcription endpoints are rate-limited per user to prevent abuse of our key.
+    - **Final request fails:** the browser retries automatically (up to 3 times). It keeps the recording in memory, so if retries fail the user can press **"Try again"** to resubmit without reciting again. The browser warns before the user leaves. If they leave anyway, the attempt is **discarded, not graded** and the schedule is unchanged. A transcription failure must never be scored as a memory failure.
+- **Usage quota:** because we pay for transcription, each user has a **daily transcription allowance** (default 60 minutes of recorded audio, configurable server-side). Live interim requests don't count against it. Finished recordings do, and so does audio transcribed for a hint (§5.5). Once it's used up, hints use the last known position. When the allowance is used up, Start is disabled until the next day with a clear message. The settings page shows usage for the day.
+- **Rate limiting:** the transcription endpoints are rate-limited per user to prevent abuse of our key. Sign-ups are limited to 20 attempts an hour from one address (§12).
 
 ---
 
@@ -293,6 +333,12 @@ When a passage is recited as a whole:
 ### 6.2 Screen
 
 - Shows the **prompt** (reference or custom prompt) for the current item.
+- **Custom texts with prompts are answered one card at a time.** Each card shows only its own prompt, and each answer is recorded and graded separately, so a wrong answer can't affect another card. Scripture, and texts with no prompts (such as a creed), are recited straight through.
+    - "Next card" (or the space bar) moves on. With live feedback, finishing an answer and going quiet does too (§6.4). A new card ignores it for its first second, so a card can't be skipped by accident.
+    - "I don't know" counts the card as missed, with nothing to transcribe.
+    - "Stop after card N" grades only the cards already answered. The others, and the passage as a whole, aren't graded or rescheduled.
+    - Hints never go past the current card.
+- **Reading the prompt aloud isn't graded**, but it's shown as said, live and in the results, so the user can see if any of their answer was mistaken for it. This works even with a few words misheard. This applies when one custom unit or card is recited on its own. It must match the prompt more closely than the answer, so the start of an answer is never ignored.
 - Does **not** show the recitation text, unless a hint is requested.
 - **The reference is not recited.** Because the prompt already shows the reference, saying it aloud tests nothing; the user recites only the recitation text. If the user does say the reference, the aligner ignores it rather than counting it as an insertion. Testing recall of references (given the text, name the reference) is future work (§14).
 
@@ -302,9 +348,10 @@ Configurable: **on** or **off**.
 
 **When on (judgment only — never reveals the target):**
 
-- Correct words: normal / green.
-- Wrong words: red, shown as the user said them, with **no correction**.
-- Skipped words: a small gap marker (e.g., short underline), not the missing word.
+- Correct words: normal.
+- Wrong words: red with a wavy underline, shown as the user said them, with **no correction**.
+- Skipped words: a small gap marker (a short dashed line), not the missing word.
+- Words not reached yet aren't treated as skipped. A repeated word is matched where it was said, not to a later copy, so it can't end the recitation early.
 - Upcoming text is never shown.
 - Words may change status as the live transcript refreshes; this is expected. Only the final transcript is graded.
 
@@ -321,9 +368,14 @@ Configurable: **on** or **off**.
 
 ### 6.5 Results screen
 
-- Full target text with every missed, substituted, inserted, and hinted word marked.
-- Accuracy score and resulting grade, per unit and (for passages) for the passage.
-- Next due date.
+- A verdict, with the accuracy shown against the score needed to pass.
+- Full target text with every missed, substituted, inserted, and hinted word marked. The line always reads as the target; what the user said instead is crossed out above it.
+- **What the user said, always and in full**, under each verse or card, however it was graded: perfect, reworded, or failed. The parts that differ are marked, so it can be compared with the target. It includes restarts, spoken references, and questions read aloud, which aren't counted. History shows the same for each attempt, including old ones, as it comes from the saved word comparison.
+- Differences that weren't counted as mistakes (reworded, or forgiven) also show what was said above the text, not crossed out.
+- A key to the marks, with how many words each covers, and a short list of mistakes to work on.
+- Accuracy score and resulting grade, per unit and (for passages) for the passage. Passages also list each unit's result, linked to its card.
+- For cards, each result shows its question. If the user stopped early, it says how many cards weren't graded.
+- Next due date, and a button for the next item due.
 
 ---
 
@@ -333,7 +385,7 @@ Configurable: **on** or **off**.
 
 - The home screen lists everything due today.
 - **Due units are grouped into runs** of adjacent verses within the same chapter. E.g., if Romans 8:1–4 and 8:12 are due → two runs: "Romans 8:1–4" and "Romans 8:12."
-- **Due passages** appear as separate items: "Recite all of Psalm 23."
+- **Due passages** appear as separate items, before the runs: "Recite all of Psalm 23." Reciting one also reviews its due verses, and it says how many, so they needn't be recited twice.
 - Each item starts with one click.
 - **No lead-in verses** are added before a due verse.
 
@@ -427,7 +479,7 @@ Configurable: **on** or **off**.
 | 4   | Custom text structure   | Document → section → unit; prompt + recitation text; editable auto-split                                                              |
 | 5   | Strictness              | Verbatim, Standard, and Meaning (local entailment check + guard checks); threshold slider; per-collection; per-session Meaning toggle |
 | 6   | Grading authority       | Automatic, accuracy-only, no user override; FSRS                                                                                      |
-| 7   | Grade bands             | Relative to threshold; no special case for short units                                                                                |
+| 7   | Grade bands             | Threshold sets pass or fail; passing is Good from 90%, Hard below; no special case for short units                                    |
 | 8   | Learning phase          | None; first recitation sets initial interval                                                                                          |
 | 9   | Practice flow           | Due-today home screen grouped into runs; free practice; every recitation counts; no lead-in                                           |
 | 10  | Passage reviews         | Own FSRS schedule; skipped/out-of-order verse handling                                                                                |
@@ -456,7 +508,7 @@ Configurable: **on** or **off**.
 - **Unappealable transcription errors.** With no grade override, any Whisper misrecognition of a correct recitation penalizes the user. Mitigation: always-forgiven rules (§5.2) and a tuning test set.
 - **Whisper biasing.** If Whisper is given a prompt for accuracy, it must contain only vocabulary (proper nouns, archaic words), **never the target passage**, or it may "hear" correct text the user didn't say.
 - **Live transcription lag.** Streaming keeps live feedback within about a second of speech, but words may revise as the provider settles on them. Live recognition also has no vocabulary biasing, so names and archaic words may show as wrong live and pass on the results screen.
-- **Privacy.** Recitation audio passes through our server to a third-party provider. Neither we nor the app store it, and the sign-up flow and privacy page should say so plainly.
+- **Privacy.** Recitation audio passes through our server to a third-party provider. The app doesn't store it, and the sign-up flow and privacy page say so plainly. The provider may keep its own copy (WhisperAI does), so neither may promise that recordings are never stored.
 - **API cost (ours).** Live streaming is billed by connection time, so a recitation with live feedback costs about twice one without. The browser closes the stream as soon as recording ends. Mitigated by the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off.
 - **Open registration.** Anyone can sign up, and without email verification one person can create many accounts, each with its own daily quota. Per-user quotas therefore don't cap total spend. Mitigation: monitor aggregate usage; if abuse appears, add a global daily transcription cap or reintroduce invites or email verification.
 - **Key abuse.** Our Whisper and ESV keys are exposed to anyone who can reach the transcription endpoint. Mitigated by authentication, rate limiting, and quotas.

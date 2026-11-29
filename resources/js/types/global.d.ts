@@ -11,7 +11,7 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             auth: Auth;
-            fakeServices: Array<'whisper' | 'esv'>;
+            fakeServices: Array<'whisper' | 'esv' | 'meaning'>;
             [key: string]: unknown;
         };
     }

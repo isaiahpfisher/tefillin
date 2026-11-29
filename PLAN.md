@@ -104,7 +104,26 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 - [x] 7.7 Settings (default translation, strictness, threshold, live feedback, timings, usage today)
 - [x] 7.8 ESV copyright footer on every ESV screen
 
+## Phase 8 — Polish
+
+- [x] 8.1 Live alignment: unreached words aren't skipped words, so a repeated word can't end a recitation early
+- [x] 8.2 Recording: lost microphone, safe shortcuts, hints without live feedback, clear errors, leave warning, screen kept awake
+- [x] 8.3 Results: new marks, key, verdict, list of mistakes, overview of a passage, next item due
+- [x] 8.4 ESV off by default (`ESV_ENABLED`), and the verses it leaves out
+- [x] 8.5 Today in Bible order with passages first. Deleting a passage no longer adds recitations
+- [x] 8.6 References with commas, and references that reuse the book before them
+- [x] 8.7 Custom text editor: add, reorder, undo a delete, unsaved changes, every error shown
+- [x] 8.8 Privacy page and sign-up notice, sign-up limit, icons, page descriptions
+- [x] 8.9 Accessibility: page headings, linked form errors, named links, screen-reader text on marks
+- [x] 8.10 Frontend tests (`npm run test`) and browser tests (`npm run test:browser`), both in CI
+- [x] 8.11 Questions are answered one card at a time, each recorded and graded on its own. Reading the question aloud is ignored
+- [x] 8.12 How much meaning was kept sets the grade in Meaning mode. Passing scores of 90% or more are Good
+- [x] 8.13 What the user said is always shown in full, live and in results and history
+- [x] 8.14 Meaning mode accepts other names that clearly mean the same, such as "God" for "the LORD"
+
 ## Later
+
+- Changing a passage's translation (§4.1): there's only one translation while ESV is off, so build it when a second is added.
 
 - ESV cache: `ESV_CACHE_STORE` defaults to `file`, which is on disk for the length of a recitation. Use an in-memory store (e.g. Redis) in production to match §4.3.
 - Live abuse: streaming doesn't count toward the quota, so someone could start a session and only stream. Each stream URL needs a request to our server, which is rate-limited, and tokens are single-use, but a token's stream isn't capped by us. Consider a per-session limit on stream URLs, or counting stream time toward the quota.

@@ -16,7 +16,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { browse, index } from '@/routes/library';
+import { index } from '@/routes/library';
 
 type Translation = { id: number; code: string; name: string };
 
@@ -148,33 +148,35 @@ export default function Browse({
                     </p>
                 </div>
 
-                <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[auto_1fr]">
-                    <div className="grid gap-2">
-                        <Label htmlFor="translation">Translation</Label>
-                        <Select
-                            value={translationId}
-                            onValueChange={setTranslationId}
-                        >
-                            <SelectTrigger
-                                id="translation"
-                                className="w-full sm:w-28"
+                <div className="grid gap-3 rounded-lg border bg-card p-4 sm:flex">
+                    {translations.length > 1 && (
+                        <div className="grid gap-2">
+                            <Label htmlFor="translation">Translation</Label>
+                            <Select
+                                value={translationId}
+                                onValueChange={setTranslationId}
                             >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {translations.map((translation) => (
-                                    <SelectItem
-                                        key={translation.id}
-                                        value={String(translation.id)}
-                                    >
-                                        {translation.code}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
+                                <SelectTrigger
+                                    id="translation"
+                                    className="w-full sm:w-28"
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {translations.map((translation) => (
+                                        <SelectItem
+                                            key={translation.id}
+                                            value={String(translation.id)}
+                                        >
+                                            {translation.code}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
 
-                    <div className="grid gap-2">
+                    <div className="grid flex-1 gap-2">
                         <Label htmlFor="book">Book</Label>
                         <Select
                             value={bookNumber ? String(bookNumber) : undefined}
@@ -594,7 +596,3 @@ function selectionRows(books: Book[], selection: Selection) {
         }));
     });
 }
-
-Browse.layout = {
-    breadcrumbs: [{ title: 'Browse the Bible', href: browse() }],
-};

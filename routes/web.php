@@ -5,6 +5,7 @@ use App\Http\Controllers\ProgressController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
+Route::inertia('privacy', 'privacy')->name('privacy');
 
 Route::middleware('auth')->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');

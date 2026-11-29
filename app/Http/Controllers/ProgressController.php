@@ -41,8 +41,8 @@ class ProgressController extends Controller
         return Inertia::render('progress/history', [
             'kind' => 'unit',
             'label' => RecitationPrompts::forUnit($unit),
-            'translation' => $unit->translation?->code,
-            'is_esv' => $unit->translation?->isEsv() === true,
+            'translation' => $unit->translationCode(),
+            'is_esv' => $unit->isEsv(),
             'archived' => $unit->archived_at !== null,
             'next_due_on' => $unit->reviewState?->due_on,
             'recite' => ['units' => [$unit->id]],
@@ -67,8 +67,8 @@ class ProgressController extends Controller
         return Inertia::render('progress/history', [
             'kind' => 'passage',
             'label' => $passage->label(),
-            'translation' => $passage->translation?->code,
-            'is_esv' => $passage->translation?->isEsv() === true,
+            'translation' => $passage->translationCode(),
+            'is_esv' => $passage->isEsv(),
             'archived' => $passage->archived_at !== null,
             'next_due_on' => $passage->reviewState?->due_on,
             'recite' => ['passage' => $passage->id],
@@ -93,7 +93,6 @@ class ProgressController extends Controller
             'target_words' => $attempt->target_words,
             'strictness' => $attempt->strictness->value,
             'threshold' => $attempt->threshold,
-            'transcript' => $attempt->transcript,
             'words' => $attempt->word_diffs,
             'meaning' => $attempt->meaning,
         ])->all());

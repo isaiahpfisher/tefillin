@@ -54,7 +54,7 @@ class CollectionController extends Controller
                 'threshold' => $collection->threshold,
             ],
             'items' => $items->rows($collection, $user),
-            'translations' => Translation::orderBy('code')->get(['id', 'code', 'name']),
+            'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
             'default_translation_id' => $user->defaultTranslation()?->id,
             'documents' => $user->documents()
                 ->active()
@@ -92,7 +92,7 @@ class CollectionController extends Controller
         $request->validate(
             [
                 'references' => ['required', 'string', 'max:1000'],
-                'translation_id' => ['required', 'integer', 'exists:translations,id'],
+                'translation_id' => ['required', 'integer', Translation::choiceRule()],
             ],
             ['references.required' => 'Enter at least one reference, such as John 3:16.'],
         );

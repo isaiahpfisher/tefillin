@@ -3,6 +3,8 @@
 use App\Bible\Book;
 use App\Enums\Grade;
 use App\Enums\Strictness;
+use App\Library\AddScripture;
+use App\Library\LibraryItems;
 use App\Models\Attempt;
 use App\Models\Passage;
 use App\Models\ReviewState;
@@ -37,6 +39,8 @@ function recordAttempt(Unit|Passage $item, string $on, array $overrides = [], ar
         'grade' => Grade::Easy,
         'errors' => 0,
         'target_words' => 3,
+        // Only the recitation itself has a transcript, not each verse within it.
+        'transcript' => isset($overrides['parent_attempt_id']) ? null : 'what was said',
         'word_diffs' => $words,
         'practiced_on' => $on,
         ...$overrides,
@@ -157,6 +161,44 @@ test('the calendar covers whole weeks, and a passage counts once', function () {
         ->and($days['2026-11-14']['count'])->toBeNull();
 });
 
+test('deleting a passage does not turn its shared verses into recitations', function () {
+    [$first, $second] = app(AddScripture::class)($this->user, $this->kjv, 'John 3:16-17; John 3:16-18')->passages;
+    $parent = recordAttempt($first, '2026-11-11');
+
+    foreach ($first->units as $unit) {
+        recordAttempt($unit, '2026-11-11', ['parent_attempt_id' => $parent->id]);
+    }
+
+    app(LibraryItems::class)->delete($first);
+    $props = progressProps();
+
+    // The verses keep their history, and the day still counts as practiced.
+    expect($second->units()->first()?->attempts()->count())->toBe(1)
+        ->and($props['recent'])->toBe([])
+        ->and(collect($props['calendar'])->firstWhere('date', '2026-11-11')['count'])->toBe(1);
+});
+
+test('a word in two verses counts once per recitation of their passage', function () {
+    $passage = app(AddScripture::class)($this->user, $this->kjv, 'Ps 121:1-2')->passages[0];
+
+    foreach (['2026-11-10', '2026-11-11'] as $day) {
+        $parent = recordAttempt($passage, $day);
+
+        foreach ($passage->units as $unit) {
+            recordAttempt($unit, $day, ['parent_attempt_id' => $parent->id], [
+                diffWord('correct', 'my', 'my', false),
+                diffWord('substituted', 'cometh', 'comes'),
+            ]);
+        }
+    }
+
+    $this->get(route('history.passage', $passage))->assertInertia(fn (Assert $page) => $page
+        ->has('trouble_words', 1)
+        ->where('trouble_words.0.word', 'cometh')
+        ->where('trouble_words.0.said', 'comes')
+        ->where('trouble_words.0.attempts', 2));
+});
+
 test('recent recitations are newest first, without a passage\'s verses', function () {
     $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id]);
     recordAttempt($this->verse, '2026-11-10');
@@ -200,7 +242,6 @@ test('a verse history shows attempts, newest first, and how to recite it', funct
         ->where('recite.units', [$this->verse->id])
         ->where('attempts.0.practiced_on', '2026-11-11')
         ->where('attempts.1.grade', 'again')
-        ->where('attempts.1.transcript', 'what was said')
         ->where('weakest', []));
 });
 
@@ -242,9 +283,9 @@ test('a passage history shows its whole-run scores and weakest verses', function
 
 test('trouble words are missed or swapped in at least two recitations', function () {
     $attempts = collect([
-        new Attempt(['word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'eternal'), diffWord('missing', 'life.')]]),
-        new Attempt(['word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'Everlasting,', 'eternal'), diffWord('hinted', 'world')]]),
-        new Attempt(['word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'endless'), diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 1, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'eternal'), diffWord('missing', 'life.')]]),
+        (new Attempt)->forceFill(['id' => 2, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'Everlasting,', 'eternal'), diffWord('hinted', 'world')]]),
+        (new Attempt)->forceFill(['id' => 3, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'endless'), diffWord('missing', 'world')]]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([
@@ -255,8 +296,8 @@ test('trouble words are missed or swapped in at least two recitations', function
 
 test('forgiven differences and repeats within one recitation are not trouble', function () {
     $attempts = collect([
-        new Attempt(['word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false), diffWord('missing', 'world'), diffWord('missing', 'world')]]),
-        new Attempt(['word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false)]]),
+        (new Attempt)->forceFill(['id' => 4, 'word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false), diffWord('missing', 'world'), diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 5, 'word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false)]]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([]);
@@ -264,8 +305,8 @@ test('forgiven differences and repeats within one recitation are not trouble', f
 
 test('a skipped or abandoned recitation says nothing about any one word', function () {
     $attempts = collect([
-        new Attempt(['word_diffs' => [diffWord('missing', 'world')]]),
-        new Attempt(['word_diffs' => [diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 6, 'word_diffs' => [diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 7, 'word_diffs' => [diffWord('missing', 'world')]]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([]);

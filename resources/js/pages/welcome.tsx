@@ -1,9 +1,9 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { DividerCard } from '@/components/divider-card';
 import { GradeBadge } from '@/components/grade-badge';
-import { IndexCard, WordMissed, WordSwapped } from '@/components/index-card';
+import { IndexCard, WordChanged, WordMissed } from '@/components/index-card';
 import { Button } from '@/components/ui/button';
-import { dashboard, login, register } from '@/routes';
+import { dashboard, login, privacy, register } from '@/routes';
 
 const steps = [
     {
@@ -24,7 +24,7 @@ const dividers = [
     {
         tab: 'Scripture',
         sample: 'Rom 8:28–39; Ps 23; John 1:1–14',
-        body: "Type references and they're split into verses for you. KJV and ESV to start.",
+        body: "Type references and they're split into verses for you. The King James Version is built in.",
     },
     {
         tab: 'Catechism',
@@ -69,7 +69,7 @@ export default function Welcome() {
 
     return (
         <>
-            <Head title="Welcome" />
+            <Head title="Memorize Scripture out loud" />
             <div className="min-h-screen overflow-clip bg-background text-foreground">
                 <div className="mx-auto max-w-6xl px-5">
                     <header className="flex items-center justify-between gap-3 border-b-2 border-word-wrong py-5">
@@ -186,9 +186,9 @@ export default function Welcome() {
                                     </h3>
                                     <p className="font-scripture text-xl">
                                         and have{' '}
-                                        <span className="font-pencil text-word-wrong">
+                                        <del className="font-pencil text-word-wrong">
                                             eternal
-                                        </span>{' '}
+                                        </del>{' '}
                                         everlasting life
                                     </p>
                                     <p className="text-sm text-muted-foreground">
@@ -216,7 +216,14 @@ export default function Welcome() {
                 </div>
 
                 <footer className="mx-auto max-w-6xl px-5 pb-6 text-sm text-muted-foreground">
-                    Recordings are transcribed and discarded, never stored.
+                    Your voice is sent to a transcription service to be turned
+                    into text. {name} doesn’t keep the recording.{' '}
+                    <Link
+                        href={privacy()}
+                        className="underline underline-offset-4 hover:text-foreground"
+                    >
+                        How your recordings are handled
+                    </Link>
                 </footer>
             </div>
         </>
@@ -259,6 +266,7 @@ function SampleCard() {
             <IndexCard
                 reference="Psalm 119:11 · KJV"
                 score="13/15"
+                marked
                 className="relative -rotate-[0.5deg]"
                 footer={
                     <>
@@ -267,7 +275,7 @@ function SampleCard() {
                     </>
                 }
             >
-                Thy word have I hid in <WordSwapped said="my">mine</WordSwapped>{' '}
+                Thy word have I hid in <WordChanged said="my">mine</WordChanged>{' '}
                 heart, that I might <WordMissed>not</WordMissed> sin against
                 thee.
             </IndexCard>

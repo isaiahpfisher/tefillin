@@ -153,7 +153,8 @@ final class RecitationRules
             }, $tokens, array_keys($tokens));
         }
 
-        if (count($tokens) === 1 && $correctsNext && ! ($lenient && Aligner::isFunctionWord($tokens[0]))) {
+        // The silent "not" in a spoken "can't" was never a word on its own.
+        if (count($tokens) === 1 && $tokens[0]->display !== '' && $correctsNext && ! ($lenient && Aligner::isFunctionWord($tokens[0]))) {
             return [$this->selfCorrection($tokens[0], $lenient)];
         }
 

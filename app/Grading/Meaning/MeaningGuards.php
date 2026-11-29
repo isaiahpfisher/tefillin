@@ -65,10 +65,12 @@ final class MeaningGuards
      * @param  list<Token>  $target  The clause's tokens.
      * @param  list<bool>  $afterBreak  For each target token, whether punctuation precedes it.
      * @param  list<Token>  $spoken
+     * @param  list<list<string>>  $alternatives  For each target token, other names that mean the same (SameNames).
      */
-    public function missingName(array $target, array $afterBreak, array $spoken): ?string
+    public function missingName(array $target, array $afterBreak, array $spoken, array $alternatives = []): ?string
     {
         $said = [];
+        $saidWords = array_map(SameNames::word(...), $spoken);
 
         foreach ($spoken as $token) {
             $said[$token->key] = true;
@@ -84,7 +86,7 @@ final class MeaningGuards
                 continue;
             }
 
-            if (! isset($said[$token->key])) {
+            if (! isset($said[$token->key]) && array_intersect($alternatives[$index] ?? [], $saidWords) === []) {
                 return (string) preg_replace('/[^\p{L}\p{N}\'-]/u', '', $token->display);
             }
         }

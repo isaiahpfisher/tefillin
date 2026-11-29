@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Enums\Strictness;
+use App\Models\Translation;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -25,7 +26,7 @@ class PracticeSettingsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'default_translation_id' => ['required', 'integer', 'exists:translations,id'],
+            'default_translation_id' => ['required', 'integer', Translation::choiceRule()],
             'strictness' => ['required', Rule::enum(Strictness::class)],
             'threshold' => ['required', 'integer', 'between:50,100'],
             'live_feedback' => ['required', 'boolean'],

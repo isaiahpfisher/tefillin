@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { update } from '@/routes/password';
+import { errorProps } from '@/lib/utils';
 
 type Props = {
     token: string;
@@ -29,6 +30,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             <Label htmlFor="email">Email</Label>
                             <Input
                                 id="email"
+                                {...errorProps('email', errors.email)}
                                 type="email"
                                 name="email"
                                 autoComplete="email"
@@ -37,6 +39,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 readOnly
                             />
                             <InputError
+                                id="email-error"
                                 message={errors.email}
                                 className="mt-2"
                             />
@@ -46,6 +49,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             <Label htmlFor="password">Password</Label>
                             <PasswordInput
                                 id="password"
+                                {...errorProps('password', errors.password)}
                                 name="password"
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
@@ -53,7 +57,10 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 placeholder="Password"
                                 passwordrules={passwordRules}
                             />
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -62,6 +69,10 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             </Label>
                             <PasswordInput
                                 id="password_confirmation"
+                                {...errorProps(
+                                    'password_confirmation',
+                                    errors.password_confirmation,
+                                )}
                                 name="password_confirmation"
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
@@ -69,6 +80,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 passwordrules={passwordRules}
                             />
                             <InputError
+                                id="password_confirmation-error"
                                 message={errors.password_confirmation}
                                 className="mt-2"
                             />

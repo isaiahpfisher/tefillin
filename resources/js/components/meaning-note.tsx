@@ -1,5 +1,5 @@
 import { CircleCheck } from 'lucide-react';
-import type { DiffWord } from '@/components/recitation-words';
+import type { DiffWord, Ranges } from '@/lib/marks';
 import { cn } from '@/lib/utils';
 
 export type MeaningClause = {
@@ -16,18 +16,26 @@ export type MeaningClause = {
         | 'unscored';
     score: number | null;
     detail: string | null;
+    /** Missing from attempts made before meaning set the grade. */
+    complete?: boolean;
 };
 
 export type Meaning = {
     outcome:
         | 'not_needed'
         | 'passed'
+        | 'raised'
+        | 'incomplete'
         | 'rejected'
         | 'overturned'
         | 'unavailable'
         | 'not_checked';
     threshold: number;
     score: number | null;
+    /** The share of the meaning that was said (%), if it set the grade. */
+    kept?: number | null;
+    /** The share that had to be said to pass (%). */
+    min_kept?: number | null;
     model: string | null;
     clauses: MeaningClause[];
 };
@@ -41,6 +49,11 @@ export const strictnessLabels: Record<string, string> = {
 /** Whether the words alone failed but the meaning carried the attempt. */
 export function passedOnMeaning(meaning: Meaning | null | undefined) {
     return meaning?.outcome === 'passed';
+}
+
+/** Whether the grade came from the meaning rather than the words. */
+export function gradedOnMeaning(meaning: Meaning | null | undefined) {
+    return passedOnMeaning(meaning) || meaning?.outcome === 'raised';
 }
 
 /** A tag marking an attempt counted correct on its meaning (§5.3). */
@@ -63,22 +76,27 @@ export function MeaningStamp({
             )}
         >
             <CircleCheck className="size-3.5" aria-hidden />
-            Correct by meaning
+            Passed on meaning
         </span>
     );
 }
 
 /**
- * The target index ranges of clauses that passed on meaning, for underlining
- * them in the marked-up text.
+ * The target index ranges of clauses said in other words but in full, so their
+ * differences are shown as rewording. If part of a clause was left out, its
+ * differences are still mistakes to work on.
  */
-export function passedClauses(meaning: Meaning | null | undefined) {
-    if (meaning?.outcome !== 'passed') {
+export function passedClauses(meaning: Meaning | null | undefined): Ranges {
+    if (!meaning || !gradedOnMeaning(meaning)) {
         return [];
     }
 
     return meaning.clauses
-        .filter((clause) => clause.status === 'passed')
+        .filter(
+            (clause) =>
+                clause.score !== null &&
+                (clause.complete ?? clause.status === 'passed'),
+        )
         .map((clause): [number, number] => [clause.start, clause.end]);
 }
 
@@ -98,6 +116,7 @@ export function MeaningNote({
     }
 
     const reason = rejection(meaning, words);
+    const complete = meaning.kept == null || meaning.kept >= MOSTLY_KEPT;
 
     if (meaning.outcome === 'passed') {
         return (
@@ -111,12 +130,17 @@ export function MeaningNote({
                 />
                 <span>
                     <span className="font-semibold text-grade-easy">
-                        Correct by meaning.
+                        {complete
+                            ? 'Correct by meaning.'
+                            : 'Passed on meaning.'}
                     </span>{' '}
                     <span className="text-muted-foreground">
-                        The wording differed, but the meaning was kept, so this
-                        counts as remembered. Parts underlined in green were
-                        said in your own words.
+                        {complete
+                            ? 'The wording differed, but the meaning was kept, so this counts as remembered.'
+                            : 'Nothing you said changed the meaning, but some of it was left out or unclear.'}
+                        {meaning.kept != null && ` ${keptText(meaning.kept)}`}
+                        {passedClauses(meaning).length > 0 &&
+                            ' Parts with a double underline were said in your own words.'}
                     </span>
                 </span>
             </p>
@@ -145,12 +169,38 @@ export function MeaningNote({
                     though most of the words matched.
                 </>
             )}
+            {meaning.outcome === 'raised' && meaning.kept != null && (
+                <>
+                    <span className="font-medium text-foreground">
+                        Graded on the meaning.
+                    </span>{' '}
+                    {keptText(meaning.kept)}
+                </>
+            )}
+            {meaning.outcome === 'incomplete' && (
+                <>
+                    <span className="font-medium text-foreground">
+                        Too much was left out.
+                    </span>{' '}
+                    Nothing you said changed the meaning
+                    {meaning.kept != null &&
+                        `, but only ${meaning.kept}% of it was there`}
+                    . Graded on the words.
+                </>
+            )}
             {meaning.outcome === 'unavailable' &&
                 'Meaning check unavailable, so this was graded word for word.'}
             {meaning.outcome === 'not_checked' &&
                 'A skipped or out-of-order part is graded on the words.'}
         </p>
     );
+}
+
+// Below this, say that something was left out, as it's no longer Good (§5.3).
+const MOSTLY_KEPT = 90;
+
+function keptText(kept: number) {
+    return `You kept ${kept}% of the meaning, which set the grade and when it’s next due.`;
 }
 
 function rejection(meaning: Meaning, words: DiffWord[]) {

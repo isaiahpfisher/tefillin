@@ -29,6 +29,35 @@ test('every pair is scored in one request, in order', function () use ($pairs) {
     Http::assertSent(fn (Request $request) => $request->url() === 'http://127.0.0.1:8765/similarity/batch' && $request['pairs'] === $pairs);
 });
 
+test('coverage is returned when the service gives it', function (mixed $covered, ?array $expected) use ($pairs) {
+    Http::fake(['*' => Http::response(['scores' => [0.9, 0.8], 'covered' => $covered, 'model' => 'm'])]);
+
+    expect(scorer()->scores($pairs)->covered)->toBe($expected);
+})->with([
+    'entailment' => [[0.7, 1.2], [0.7, 1.0]],
+    'embedding' => [null, null],
+]);
+
+test('a service from before coverage still works', function () use ($pairs) {
+    Http::fake(['*' => Http::response(['scores' => [0.9, 0.8], 'model' => 'm'])]);
+
+    expect(scorer()->scores($pairs)->covered)->toBeNull();
+});
+
+test('long recitations are scored in several requests, in order', function () {
+    Http::fake(['*' => fn (Request $request) => Http::response([
+        'scores' => $scores = array_map(fn (array $pair) => (int) $pair['reference'] / 1000, $request['pairs']),
+        'covered' => $scores,
+        'model' => 'm',
+    ])]);
+
+    $result = scorer()->scores(array_map(fn (int $n) => ['reference' => (string) $n, 'attempt' => 'x'], range(1, 120)));
+
+    expect($result->scores)->toBe(array_map(fn (int $n) => $n / 1000, range(1, 120)))
+        ->and($result->covered)->toBe($result->scores);
+    Http::assertSentCount(3);
+});
+
 test('scores are clamped to 0–1', function () use ($pairs) {
     Http::fake(['*' => Http::response(['scores' => [-0.2, 1], 'model' => 'm'])]);
 
@@ -51,6 +80,7 @@ test('a failing service throws', function (Closure $response) use ($pairs) {
     'unreachable' => fn () => fn () => throw new ConnectionException('Connection refused'),
     'server error' => fn () => Http::response('boom', 500),
     'wrong count' => fn () => Http::response(['scores' => [0.9], 'model' => 'm']),
+    'malformed coverage' => fn () => Http::response(['scores' => [0.9, 0.8], 'covered' => [0.9], 'model' => 'm']),
     'malformed' => fn () => Http::response(['scores' => ['high', 'low'], 'model' => 'm']),
 ])->throws(SimilarityFailed::class);
 

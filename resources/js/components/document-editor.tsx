@@ -1,12 +1,23 @@
 import type { RequestPayload, VisitOptions } from '@inertiajs/core';
-import { Merge, Scissors, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import {
+    ArrowDown,
+    ArrowUp,
+    Merge,
+    Plus,
+    Scissors,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { EsvNotice } from '@/components/esv-notice';
 import InputError from '@/components/input-error';
+import { errorProps } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useLeaveWarning } from '@/hooks/use-leave-warning';
 
 export type DraftUnit = {
     key: number;
@@ -66,6 +77,22 @@ function textChanged(unit: DraftUnit) {
     );
 }
 
+// What would be saved, to tell whether anything has changed.
+function snapshot(title: string, sections: DraftSection[]) {
+    return JSON.stringify([
+        title,
+        sections.map((section) => [
+            section.title,
+            section.units.map((unit) => [
+                unit.id,
+                unit.prompt,
+                unit.recitation_text,
+                unit.reset_schedule,
+            ]),
+        ]),
+    ]);
+}
+
 export function DocumentEditor({
     title,
     onTitleChange,
@@ -74,6 +101,7 @@ export function DocumentEditor({
     submit,
     onBack,
     backLabel,
+    isNew = false,
 }: {
     title: string;
     onTitleChange: (title: string) => void;
@@ -82,7 +110,23 @@ export function DocumentEditor({
     submit: (data: RequestPayload, options: VisitOptions) => void;
     onBack: () => void;
     backLabel: string;
+    /** Nothing has been saved yet, so leaving always loses something. */
+    isNew?: boolean;
 }) {
+    const [original] = useState(() => snapshot(title, sections));
+    const changed = snapshot(title, sections) !== original;
+    useLeaveWarning(
+        isNew || changed,
+        'Leave without saving? Your changes will be lost.',
+    );
+
+    // For undoing a delete after other edits.
+    const latest = useRef(sections);
+
+    useEffect(() => {
+        latest.current = sections;
+    }, [sections]);
+
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [processing, setProcessing] = useState(false);
 
@@ -98,6 +142,78 @@ export function DocumentEditor({
         );
         setErrors({});
     };
+
+    const move = (section: DraftSection, from: number, to: number) => {
+        const units = [...section.units];
+        const [unit] = units.splice(from, 1);
+
+        units.splice(to, 0, unit);
+        updateUnits(section.key, units);
+    };
+
+    const remove = (section: DraftSection, sectionIndex: number, u: number) => {
+        const unit = section.units[u];
+
+        updateUnits(
+            section.key,
+            section.units.filter((other) => other.key !== unit.key),
+        );
+
+        toast('Item deleted.', {
+            action: {
+                label: 'Undo',
+                onClick: () => {
+                    const current = latest.current;
+                    const exists = current.some(
+                        (other) => other.key === section.key,
+                    );
+
+                    onSectionsChange(
+                        exists
+                            ? current.map((other) =>
+                                  other.key === section.key
+                                      ? {
+                                            ...other,
+                                            units: other.units.toSpliced(
+                                                u,
+                                                0,
+                                                unit,
+                                            ),
+                                        }
+                                      : other,
+                              )
+                            : // It was the section's last item.
+                              current.toSpliced(sectionIndex, 0, {
+                                  ...section,
+                                  units: [unit],
+                              }),
+                    );
+                    setErrors({});
+                },
+            },
+        });
+    };
+
+    const goBack = () => {
+        if (
+            !isNew ||
+            !changed ||
+            window.confirm('Go back? Your changes to these items will be lost.')
+        ) {
+            onBack();
+        }
+    };
+
+    // Errors with a place of their own are shown there.
+    const otherErrors = Object.entries(errors)
+        .filter(
+            ([key]) =>
+                key !== 'title' &&
+                !/^sections\.\d+\.(title|units\.\d+\.(prompt|recitation_text))$/.test(
+                    key,
+                ),
+        )
+        .map(([, message]) => message);
 
     const save = () => {
         submit(
@@ -135,11 +251,16 @@ export function DocumentEditor({
                 <Label htmlFor="title">Title</Label>
                 <Input
                     id="title"
+                    {...errorProps('title', errors.title)}
                     value={title}
                     onChange={(event) => onTitleChange(event.target.value)}
                     placeholder="Westminster Shorter Catechism"
                 />
-                <InputError message={errors.title} />
+                <InputError id="title-error" message={errors.title} />
+                <p className="text-sm text-muted-foreground">
+                    If it’s ESV text, put “ESV” in the title to show its
+                    copyright notice.
+                </p>
             </div>
 
             {sections.length === 0 && (
@@ -170,16 +291,23 @@ export function DocumentEditor({
                             className="font-semibold"
                         />
                     )}
+                    <InputError message={errors[`sections.${s}.title`]} />
 
                     {section.units.map((unit, u) => (
                         <UnitEditor
                             key={unit.key}
                             unit={unit}
+                            number={u + 1}
                             error={
                                 errors[
                                     `sections.${s}.units.${u}.recitation_text`
                                 ]
                             }
+                            promptError={
+                                errors[`sections.${s}.units.${u}.prompt`]
+                            }
+                            canMoveUp={u > 0}
+                            onMove={(by) => move(section, u, u + by)}
                             canMerge={u < section.units.length - 1}
                             onChange={(changed) =>
                                 updateUnits(
@@ -191,14 +319,7 @@ export function DocumentEditor({
                                     ),
                                 )
                             }
-                            onDelete={() =>
-                                updateUnits(
-                                    section.key,
-                                    section.units.filter(
-                                        (other) => other.key !== unit.key,
-                                    ),
-                                )
-                            }
+                            onDelete={() => remove(section, s, u)}
                             onSplit={(before, after) =>
                                 updateUnits(
                                     section.key,
@@ -241,10 +362,27 @@ export function DocumentEditor({
                             }}
                         />
                     ))}
+
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                            updateUnits(section.key, [
+                                ...section.units,
+                                draftUnit({ recitation_text: '' }),
+                            ])
+                        }
+                    >
+                        <Plus />
+                        Add item
+                    </Button>
                 </section>
             ))}
 
-            <InputError message={errors.sections} />
+            {[...new Set(otherErrors)].map((message) => (
+                <InputError key={message} message={message} />
+            ))}
 
             <div className="flex flex-wrap items-center gap-3">
                 <Button
@@ -254,28 +392,39 @@ export function DocumentEditor({
                 >
                     Save {total} {total === 1 ? 'item' : 'items'}
                 </Button>
-                <Button type="button" variant="outline" onClick={onBack}>
+                <Button type="button" variant="outline" onClick={goBack}>
                     {backLabel}
                 </Button>
             </div>
+
+            {/* Matches Document::isEsv(). */}
+            {/\bESV\b/i.test(title) && <EsvNotice />}
         </div>
     );
 }
 
 function UnitEditor({
     unit,
+    number,
     error,
+    promptError,
+    canMoveUp,
     canMerge,
     onChange,
     onDelete,
+    onMove,
     onSplit,
     onMerge,
 }: {
     unit: DraftUnit;
+    number: number;
     error?: string;
+    promptError?: string;
+    canMoveUp: boolean;
     canMerge: boolean;
     onChange: (unit: DraftUnit) => void;
     onDelete: () => void;
+    onMove: (by: 1 | -1) => void;
     onSplit: (before: string, after: string) => void;
     onMerge: () => void;
 }) {
@@ -300,17 +449,19 @@ function UnitEditor({
     return (
         <div className="grid gap-2 rounded-lg border bg-card p-4">
             <Input
-                aria-label="Prompt"
+                aria-label={`Prompt for item ${number}`}
+                {...errorProps(`prompt-${unit.key}`, promptError)}
                 value={unit.prompt}
                 onChange={(event) =>
                     onChange({ ...unit, prompt: event.target.value })
                 }
                 placeholder="Prompt (optional), shown before you recite"
             />
+            <InputError id={`prompt-${unit.key}-error`} message={promptError} />
             <Textarea
                 ref={textarea}
-                aria-label="Text to recite"
-                aria-invalid={error !== undefined}
+                aria-label={`Text to recite for item ${number}`}
+                {...errorProps(`text-${unit.key}`, error)}
                 value={unit.recitation_text}
                 onChange={(event) =>
                     onChange({ ...unit, recitation_text: event.target.value })
@@ -318,7 +469,7 @@ function UnitEditor({
                 rows={3}
                 className="font-scripture text-base md:text-base"
             />
-            <InputError message={error} />
+            <InputError id={`text-${unit.key}-error`} message={error} />
             {unit.scheduled && textChanged(unit) && (
                 <div className="flex items-start gap-3 rounded-md bg-muted p-3">
                     <Checkbox
@@ -372,6 +523,27 @@ function UnitEditor({
                         Merge with next
                     </Button>
                 )}
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Move item ${number} up`}
+                    disabled={!canMoveUp}
+                    onClick={() => onMove(-1)}
+                >
+                    <ArrowUp />
+                </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Move item ${number} down`}
+                    // There's a next item to merge with, or to move past.
+                    disabled={!canMerge}
+                    onClick={() => onMove(1)}
+                >
+                    <ArrowDown />
+                </Button>
                 <Button
                     type="button"
                     variant="ghost"

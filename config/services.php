@@ -46,12 +46,14 @@ return [
         'key' => env('WHISPER_API_KEY'),
         'base_url' => env('WHISPER_BASE_URL', 'https://api.openai.com/v1'),
         'model' => env('WHISPER_MODEL', 'whisper-1'),
-        'timeout' => (int) env('WHISPER_TIMEOUT', 30),
+        'timeout' => (int) env('WHISPER_TIMEOUT', 90),
         // WhisperAI's model for live feedback over its realtime WebSocket.
         'realtime_model' => env('WHISPER_REALTIME_MODEL', 'whisperai-realtime-pro'),
     ],
 
     'esv' => [
+        // Off until there's an API account. Nobody can choose ESV while it's off.
+        'enabled' => (bool) env('ESV_ENABLED', false),
         'driver' => env('ESV_DRIVER', env('ESV_API_KEY') ? 'api' : 'fake'),
         'key' => env('ESV_API_KEY'),
         'base_url' => env('ESV_BASE_URL', 'https://api.esv.org/v3'),

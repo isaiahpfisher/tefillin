@@ -11,6 +11,11 @@ class FakeSimilarityScorer implements SimilarityScorer
     /** @var array<string, float> */
     private array $byReference = [];
 
+    /** @var array<string, float> */
+    private array $coveredByReference = [];
+
+    private ?float $covered = 1.0;
+
     private ?SimilarityFailed $failure = null;
 
     /** @var list<list<array{reference: string, attempt: string}>> */
@@ -27,6 +32,23 @@ class FakeSimilarityScorer implements SimilarityScorer
             $this->default = $score;
         } else {
             $this->byReference[$forReference] = $score;
+        }
+
+        return $this;
+    }
+
+    /**
+     * How much of the reference each attempt says. Null acts like a service
+     * that can't tell.
+     *
+     * @param  string|null  $forReference  The normalized reference text.
+     */
+    public function willCover(?float $covered, ?string $forReference = null): static
+    {
+        if ($forReference === null || $covered === null) {
+            $this->covered = $covered;
+        } else {
+            $this->coveredByReference[$forReference] = $covered;
         }
 
         return $this;
@@ -50,6 +72,9 @@ class FakeSimilarityScorer implements SimilarityScorer
         return new Similarities(
             array_map(fn (array $pair) => $this->byReference[$pair['reference']] ?? $this->default, $pairs),
             'fake',
+            $this->covered === null
+                ? null
+                : array_map(fn (array $pair) => $this->coveredByReference[$pair['reference']] ?? $this->covered, $pairs),
         );
     }
 

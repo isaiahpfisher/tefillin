@@ -18,6 +18,7 @@ class LiveTranscriptRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'card' => ['nullable', 'integer', 'min:0'],
             'transcript' => ['present', 'nullable', 'string', 'max:20000'],
         ];
     }

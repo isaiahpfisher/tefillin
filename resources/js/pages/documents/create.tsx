@@ -12,8 +12,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { index as library } from '@/routes/library';
+import { errorProps } from '@/lib/utils';
 
-const MAX_FILE_BYTES = 1024 * 1024;
+// The server's limit (DocumentController::split).
+const MAX_CHARACTERS = 200_000;
+// Stops a huge file being read at all. A character is at most 4 bytes.
+const MAX_FILE_BYTES = MAX_CHARACTERS * 4;
+const TOO_LONG = 'That’s too long. Add up to 200,000 characters at a time.';
 
 type Proposal = {
     title: string | null;
@@ -50,9 +55,17 @@ export default function CreateDocument() {
         if (!/\.(txt|md)$/i.test(file.name)) {
             setFileError('Choose a .txt or .md file.');
         } else if (file.size > MAX_FILE_BYTES) {
-            setFileError('That file is too large. The limit is 1 MB.');
+            setFileError(TOO_LONG);
         } else {
-            http.setData('text', await file.text());
+            const text = await file.text();
+
+            if (text.length > MAX_CHARACTERS) {
+                setFileError(TOO_LONG);
+
+                return;
+            }
+
+            http.setData('text', text);
             setTitle(
                 (current) => current || file.name.replace(/\.(txt|md)$/i, ''),
             );
@@ -88,6 +101,7 @@ export default function CreateDocument() {
                             <Label htmlFor="text">Paste your text</Label>
                             <Textarea
                                 id="text"
+                                {...errorProps('text', http.errors.text)}
                                 value={http.data.text}
                                 onChange={(event) =>
                                     http.setData('text', event.target.value)
@@ -98,7 +112,10 @@ export default function CreateDocument() {
                                 }
                                 className="font-scripture"
                             />
-                            <InputError message={http.errors.text} />
+                            <InputError
+                                id="text-error"
+                                message={http.errors.text}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -112,7 +129,7 @@ export default function CreateDocument() {
                             />
                             <InputError message={fileError ?? undefined} />
                             <p className="text-sm text-muted-foreground">
-                                A .txt or .md file, up to 1 MB.
+                                A .txt or .md file, up to 200,000 characters.
                             </p>
                         </div>
 
@@ -142,6 +159,7 @@ export default function CreateDocument() {
                             }
                             onBack={() => setSections(null)}
                             backLabel="Back to text"
+                            isNew
                         />
                     </div>
                 )}
@@ -149,7 +167,3 @@ export default function CreateDocument() {
         </>
     );
 }
-
-CreateDocument.layout = {
-    breadcrumbs: [{ title: 'Library', href: library() }],
-};

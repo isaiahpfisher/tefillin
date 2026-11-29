@@ -21,7 +21,7 @@ class PracticeController extends Controller
         $user = $request->user();
 
         return Inertia::render('settings/practice', [
-            'translations' => Translation::orderBy('code')->get(['id', 'code', 'name']),
+            'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
             'settings' => [
                 'default_translation_id' => $user->defaultTranslation()?->id,
                 'strictness' => $user->strictness->value,

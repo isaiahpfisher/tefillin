@@ -8,6 +8,13 @@ const CHUNK_MS = 1000;
 const FINISH_ATTEMPTS = 3;
 const SILENCE_RMS = 0.01;
 
+// Hints asked for close together don't need the audio sent again.
+const HINT_AUDIO_GAP_MS = 5000;
+
+// A new card can appear by itself just as the user goes to the next one. This
+// keeps that from skipping a card they haven't seen.
+const NEW_CARD_MS = 1000;
+
 // Browsers differ, so use the first one this browser can record.
 const AUDIO_TYPES = [
     { mime: 'audio/webm;codecs=opus', extension: 'webm' },
@@ -27,9 +34,21 @@ export type RecitationTarget = (
 };
 
 export type RecitationState = {
-    phase: 'ready' | 'starting' | 'listening' | 'submitting' | 'failed';
+    phase:
+        | 'ready'
+        | 'starting'
+        | 'listening'
+        // The microphone stopped before the user did.
+        | 'interrupted'
+        | 'submitting'
+        | 'failed';
+    /** The card being answered, when they're answered one at a time. */
+    card: number;
     judgments: Judgment[];
     hints: string[];
+    hinting: boolean;
+    /** After a failure, whether sending the same recording again could work. */
+    canRetry: boolean;
     elapsedSeconds: number;
     livePaused: boolean;
     stalled: boolean;
@@ -40,8 +59,11 @@ export type RecitationState = {
 
 export const initialRecitationState: RecitationState = {
     phase: 'ready',
+    card: 0,
     judgments: [],
     hints: [],
+    hinting: false,
+    canRetry: false,
     elapsedSeconds: 0,
     livePaused: false,
     stalled: false,
@@ -58,10 +80,21 @@ export type RecitationPreferences = {
 
 type Options = {
     target: RecitationTarget;
+    /** How many cards to answer one at a time, or 0 to recite straight through. */
+    cards: number;
     preferences: RecitationPreferences;
     onChange: (state: RecitationState) => void;
     onFinished: (sessionId: string) => void;
     fakeTranscript: () => string;
+    clearFakeTranscript: () => void;
+};
+
+/** What was said for one card. It's sent while the next is being answered. */
+type Answer = {
+    card: number;
+    form: Promise<FormData>;
+    sending: Promise<Reply> | null;
+    saved: boolean;
 };
 
 type Reply = { ok: boolean; status: number; data: Record<string, unknown> };
@@ -83,9 +116,17 @@ export class RecitationRun {
 
     private audioContext: AudioContext | null = null;
 
+    /** What live feedback listens to. */
+    private liveInput: { context: AudioContext; source: AudioNode } | null =
+        null;
+
     private chunks: Blob[] = [];
 
     private recording: Blob | null = null;
+
+    private answers: Answer[] = [];
+
+    private cardShownAt = 0;
 
     private extension = 'webm';
 
@@ -113,6 +154,13 @@ export class RecitationRun {
     private streamPaused = false;
 
     private judgingFailed = false;
+
+    /** Whether live text is arriving, so the server knows the user's place. */
+    private liveReady = false;
+
+    private lastHintAudioAt = -Infinity;
+
+    private wakeLock: WakeLockSentinel | null = null;
 
     constructor(private options: Options) {}
 
@@ -143,11 +191,14 @@ export class RecitationRun {
             this.stream = await navigator.mediaDevices.getUserMedia({
                 audio: true,
             });
-        } catch {
-            this.update({
-                phase: 'ready',
-                error: 'Tefillin can’t hear you yet. Allow microphone access in your browser, then press Start again.',
-            });
+        } catch (error) {
+            this.update({ phase: 'ready', error: microphoneError(error) });
+
+            return;
+        }
+
+        if (this.disposed) {
+            this.release();
 
             return;
         }
@@ -173,7 +224,9 @@ export class RecitationRun {
                 exhausted: reply.data.error === 'quota_exhausted',
                 error: messageFrom(
                     reply,
-                    'The recitation couldn’t start. Check your connection and try again.',
+                    isTemporary(reply)
+                        ? 'The recitation couldn’t start. Check your connection and try again.'
+                        : 'This can’t be recited. It may have been changed or removed from your library.',
                 ),
             });
 
@@ -181,6 +234,20 @@ export class RecitationRun {
         }
 
         this.sessionId = reply.data.id as string;
+
+        try {
+            this.beginRecording(this.stream);
+        } catch {
+            this.clearTimers();
+            this.release();
+            this.update({
+                phase: 'ready',
+                error: 'Recording couldn’t start. Check your microphone, then press Start again.',
+            });
+
+            return;
+        }
+
         this.update({
             phase: 'listening',
             settings: {
@@ -188,42 +255,111 @@ export class RecitationRun {
                 threshold: reply.data.threshold as number,
             },
         });
-        this.beginRecording(this.stream);
+
+        // Auto-end relies on live judgments, so with live feedback off the user
+        // ends the recitation themselves.
+        if (this.options.preferences.live_feedback) {
+            void this.startLive();
+        }
     }
 
-    end(): void {
-        if (this.state.phase !== 'listening' || !this.recorder) {
+    /**
+     * Go to the next card, or end the recitation if there isn't one.
+     */
+    next(): void {
+        if (this.options.cards === 0) {
+            this.end();
+        } else if (this.canLeaveCard()) {
+            this.keepAnswer(this.takeRecording());
+            this.leaveCard();
+        }
+    }
+
+    /**
+     * The user doesn't know this card. It counts as missed, and there's
+     * nothing to transcribe.
+     */
+    skipCard(): void {
+        if (this.canLeaveCard()) {
+            this.dropRecording();
+            this.keepAnswer(null);
+            this.leaveCard();
+        }
+    }
+
+    /**
+     * Grade the cards answered so far, and leave the rest alone, including
+     * the one being answered.
+     */
+    stopEarly(): void {
+        if (this.state.phase === 'listening' && this.answers.length > 0) {
+            this.dropRecording();
+            this.finishCards();
+        }
+    }
+
+    /**
+     * Grade what was recorded before the microphone stopped.
+     */
+    submitInterrupted(): void {
+        if (this.state.phase !== 'interrupted') {
             return;
         }
 
-        this.clearTimers();
-        this.stopLive();
-        this.update({ phase: 'submitting', stalled: false, error: null });
+        if (this.options.cards > 0 && this.recording) {
+            this.keepAnswer(Promise.resolve(this.recording));
+        }
 
-        this.recorder.onstop = () => {
-            this.recording = new Blob(this.chunks, {
-                type: this.recorder?.mimeType,
-            });
-            this.release();
-            void this.submit();
-        };
-        this.recorder.stop();
+        void this.submit();
     }
 
     async hint(): Promise<void> {
-        if (this.state.phase !== 'listening' || !this.sessionId) {
+        // Each hint costs a word, so a second press while one loads is ignored.
+        if (
+            this.state.phase !== 'listening' ||
+            this.state.hinting ||
+            !this.sessionId
+        ) {
             return;
         }
 
-        // Without live feedback, the server hasn't heard how far the user got.
+        const { card } = this.state;
+
+        this.update({ hinting: true });
+
+        // Unless live feedback is working, the server hasn't heard how far the
+        // user got.
+        const now = performance.now();
+        const sendAudio =
+            !(this.liveReady && !this.state.livePaused) &&
+            this.chunks.length > 0 &&
+            now - this.lastHintAudioAt > HINT_AUDIO_GAP_MS;
+
+        const form = sendAudio
+            ? this.audioForm(
+                  new Blob(this.chunks, { type: this.recorder?.mimeType }),
+              )
+            : new FormData();
+
+        if (this.options.cards > 0) {
+            form.append('card', String(card));
+        }
+
         const reply = await this.post(
             RecitationController.hint.url(this.sessionId),
-            this.options.preferences.live_feedback || this.chunks.length === 0
-                ? new FormData()
-                : this.audioForm(
-                      new Blob(this.chunks, { type: this.recorder?.mimeType }),
-                  ),
+            form,
         );
+
+        if (sendAudio && reply.ok) {
+            this.lastHintAudioAt = now;
+        }
+
+        this.update({ hinting: false });
+
+        // It was for a card that's since been answered.
+        if (this.state.phase !== 'listening' || card !== this.state.card) {
+            return;
+        }
 
         if (!reply.ok) {
             this.update({
@@ -251,7 +387,7 @@ export class RecitationRun {
      * Resubmit the recording that's still in memory, without reciting again.
      */
     retry(): void {
-        if (this.state.phase === 'failed') {
+        if (this.state.phase === 'failed' && this.state.canRetry) {
             void this.submit();
         }
     }
@@ -261,27 +397,20 @@ export class RecitationRun {
      */
     dispose(): void {
         this.disposed = true;
+
+        if (this.recorder) {
+            this.recorder.onstop = null;
+        }
+
         this.clearTimers();
         this.stopLive();
         this.release();
     }
 
     private beginRecording(stream: MediaStream): void {
-        const type = AUDIO_TYPES.find((candidate) =>
-            MediaRecorder.isTypeSupported(candidate.mime),
-        );
-
-        this.extension = type?.extension ?? 'webm';
-        this.recorder = new MediaRecorder(stream, {
-            mimeType: type?.mime,
-            audioBitsPerSecond: 32000,
-        });
-        this.recorder.ondataavailable = (event) => {
-            if (event.data.size > 0) {
-                this.chunks.push(event.data);
-            }
-        };
-        this.recorder.start(CHUNK_MS);
+        this.startRecorder(stream);
+        void this.keepAwake();
+        document.addEventListener('visibilitychange', this.onVisible);
 
         this.audioContext = new AudioContext();
         // Started without a click (autostart), the context may begin suspended.
@@ -294,34 +423,244 @@ export class RecitationRun {
 
         this.startedAt = performance.now();
         this.lastSoundAt = this.startedAt;
+        this.cardShownAt = this.startedAt;
 
         this.timers = [
             window.setInterval(() => this.tick(analyser, samples), TICK_MS),
         ];
+        this.liveInput = { context: this.audioContext, source };
+    }
 
-        // Auto-end relies on live judgments, so with live feedback off the user
-        // ends the recitation themselves.
-        if (this.options.preferences.live_feedback) {
-            void this.startLive(this.audioContext, source);
+    private startRecorder(stream: MediaStream): void {
+        const type = AUDIO_TYPES.find((candidate) =>
+            MediaRecorder.isTypeSupported(candidate.mime),
+        );
+        // Its own, as the last recorder's final chunk arrives after it stops.
+        const chunks: Blob[] = [];
+
+        this.extension = type?.extension ?? 'webm';
+        this.chunks = chunks;
+        this.recorder = new MediaRecorder(stream, {
+            mimeType: type?.mime,
+            audioBitsPerSecond: 32000,
+        });
+        this.recorder.ondataavailable = (event) => {
+            if (event.data.size > 0) {
+                chunks.push(event.data);
+            }
+        };
+        // Set before recording starts, as losing the microphone also stops it.
+        this.recorder.onstop = () => this.recordingStopped();
+        this.recorder.start(CHUNK_MS);
+    }
+
+    private end(): void {
+        if (this.state.phase !== 'listening' || !this.recorder) {
+            return;
+        }
+
+        this.update({ phase: 'submitting', stalled: false, error: null });
+        this.recorder.stop();
+    }
+
+    private canLeaveCard(): boolean {
+        return (
+            this.state.phase === 'listening' &&
+            this.recorder?.state === 'recording' &&
+            performance.now() - this.cardShownAt >= NEW_CARD_MS
+        );
+    }
+
+    /**
+     * Stop recording this card and keep what was recorded.
+     */
+    private takeRecording(): Promise<Blob> {
+        const { recorder, chunks } = this;
+
+        return new Promise((resolve) => {
+            if (recorder) {
+                recorder.onstop = () =>
+                    resolve(new Blob(chunks, { type: recorder.mimeType }));
+                recorder.stop();
+            }
+        });
+    }
+
+    private dropRecording(): void {
+        if (this.recorder) {
+            this.recorder.onstop = null;
+
+            if (this.recorder.state !== 'inactive') {
+                this.recorder.stop();
+            }
         }
     }
+
+    private keepAnswer(recording: Promise<Blob> | null): void {
+        const skipped = new FormData();
+        skipped.append('skipped', '1');
+
+        // Read now, as it's cleared for the next card.
+        const fake = this.options.fakeTranscript();
+        const answer: Answer = {
+            card: this.state.card,
+            form: recording
+                ? recording.then((audio) => this.audioForm(audio, fake))
+                : Promise.resolve(skipped),
+            sending: null,
+            saved: false,
+        };
+
+        this.answers.push(answer);
+
+        // If this fails, it's tried again at the end.
+        void this.sendAnswer(answer);
+    }
+
+    private sendAnswer(answer: Answer): Promise<Reply> {
+        answer.sending ??= (async () => {
+            const reply = await this.post(
+                RecitationController.answer.url([
+                    this.sessionId ?? '',
+                    answer.card,
+                ]),
+                await answer.form,
+            );
+
+            answer.saved = reply.ok;
+            answer.sending = null;
+
+            return reply;
+        })();
+
+        return answer.sending;
+    }
+
+    private leaveCard(): void {
+        const card = this.state.card + 1;
+
+        if (card >= this.options.cards || !this.stream) {
+            this.finishCards();
+
+            return;
+        }
+
+        window.clearTimeout(this.liveTimer);
+        this.liveTimer = undefined;
+        this.options.clearFakeTranscript();
+        this.heard = '';
+        this.judged = '';
+        this.reachedEnd = false;
+        // The fake transcriber has no stream to reconnect.
+        this.liveReady = this.liveReady && this.liveStream === null;
+        this.liveStream?.restart();
+        this.lastHintAudioAt = -Infinity;
+        this.lastSoundAt = performance.now();
+        this.cardShownAt = this.lastSoundAt;
+        this.update({
+            card,
+            judgments: [],
+            hints: [],
+            stalled: false,
+            error: null,
+        });
+
+        try {
+            this.startRecorder(this.stream);
+        } catch {
+            this.microphoneLost();
+        }
+    }
+
+    private finishCards(): void {
+        this.clearTimers();
+        this.stopLive();
+        this.update({ phase: 'submitting', stalled: false, error: null });
+        // Turn the microphone off once the last recording is in, not once
+        // everything has been graded.
+        void Promise.all(this.answers.map((answer) => answer.form)).then(() =>
+            this.release(),
+        );
+        void this.submit();
+    }
+
+    /**
+     * Stopping early because the microphone was lost isn't the user's mistake,
+     * so nothing is graded unless they ask (§5.9).
+     */
+    private recordingStopped(): void {
+        this.clearTimers();
+        this.stopLive();
+        this.recording = new Blob(this.chunks, {
+            type: this.recorder?.mimeType,
+        });
+        this.release();
+
+        if (this.state.phase === 'submitting') {
+            void this.submit();
+
+            return;
+        }
+
+        this.microphoneLost();
+    }
+
+    private microphoneLost(): void {
+        this.clearTimers();
+        this.stopLive();
+        this.release();
+        this.update({
+            phase: 'interrupted',
+            stalled: false,
+            error: 'Your microphone disconnected, so recording stopped. Nothing has been graded.',
+        });
+    }
+
+    /**
+     * Phones turn the screen off during a long recitation, which stops the
+     * recording. Not every browser can prevent it.
+     */
+    private async keepAwake(): Promise<void> {
+        try {
+            const lock = await navigator.wakeLock?.request('screen');
+
+            if (this.stream) {
+                this.wakeLock = lock ?? null;
+            } else {
+                void lock?.release();
+            }
+        } catch {
+            // Refused, for example to save battery.
+        }
+    }
+
+    // The browser drops the lock whenever the page is hidden.
+    private onVisible = (): void => {
+        if (document.visibilityState === 'visible' && this.stream) {
+            void this.keepAwake();
+        }
+    };
 
     /**
      * Stream the microphone and judge each word as it's heard (§5.9, §6.3).
      * With the fake transcriber there's no stream, so the typed transcript
      * stands in for what was heard.
      */
-    private async startLive(
-        context: AudioContext,
-        source: AudioNode,
-    ): Promise<void> {
+    private async startLive(): Promise<void> {
         const first = await this.requestStream();
 
-        if (this.state.phase !== 'listening' || this.disposed) {
+        if (
+            this.state.phase !== 'listening' ||
+            this.disposed ||
+            !this.liveInput
+        ) {
             return;
         }
 
+        const { context, source } = this.liveInput;
+
         if (first !== null && first.url === null) {
+            this.liveReady = true;
             this.timers.push(
                 window.setInterval(
                     () => this.hear(this.options.fakeTranscript()),
@@ -337,6 +676,7 @@ export class RecitationRun {
             onTranscript: (text) => this.hear(text),
             onPaused: (paused) => {
                 this.streamPaused = paused;
+                this.liveReady = this.liveReady || !paused;
                 this.updateLivePaused();
             },
         });
@@ -385,6 +725,11 @@ export class RecitationRun {
      * flight, space them out, and always judge the latest text.
      */
     private hear(text: string): void {
+        // New words are speech too, however quiet the microphone is.
+        if (text !== this.heard) {
+            this.lastSoundAt = performance.now();
+        }
+
         this.heard = text;
 
         if (
@@ -427,7 +772,7 @@ export class RecitationRun {
         const { auto_end_seconds, stall_seconds } = this.options.preferences;
 
         if (this.reachedEnd && silence >= auto_end_seconds * 1000) {
-            this.end();
+            this.next();
 
             return;
         }
@@ -451,18 +796,30 @@ export class RecitationRun {
             return;
         }
 
+        const { card } = this.state;
+
         this.liveBusy = true;
         this.judged = text;
         this.lastLiveAt = performance.now();
 
         const reply = await this.post(
             RecitationController.live.url(this.sessionId),
-            JSON.stringify({ transcript: text }),
+            JSON.stringify({
+                transcript: text,
+                ...(this.options.cards > 0 ? { card } : {}),
+            }),
         );
 
         this.liveBusy = false;
 
         if (this.state.phase !== 'listening') {
+            return;
+        }
+
+        // It was for a card that's since been answered.
+        if (card !== this.state.card) {
+            this.hear(this.heard);
+
             return;
         }
 
@@ -494,56 +851,87 @@ export class RecitationRun {
      * try again rather than losing what they recited (§5.9).
      */
     private async submit(): Promise<void> {
-        if (!this.recording || !this.sessionId) {
+        this.update({ phase: 'submitting', error: null });
+
+        const reply = await this.sendForGrading();
+
+        if (this.disposed || !this.sessionId) {
             return;
         }
 
-        this.update({ phase: 'submitting', error: null });
+        if (reply.ok) {
+            this.options.onFinished(this.sessionId);
 
-        let reply: Reply | null = null;
-
-        for (let attempt = 0; attempt < FINISH_ATTEMPTS; attempt++) {
-            if (attempt > 0) {
-                await new Promise((resolve) =>
-                    setTimeout(resolve, 1000 * attempt),
-                );
-            }
-
-            reply = await this.post(
-                RecitationController.finish.url(this.sessionId),
-                this.audioForm(this.recording),
-            );
-
-            if (this.disposed) {
-                return;
-            }
-
-            if (reply.ok) {
-                this.options.onFinished(this.sessionId);
-
-                return;
-            }
-
-            // Only a server or connection failure can succeed on a retry.
-            if (reply.status !== 0 && reply.status < 500) {
-                break;
-            }
+            return;
         }
 
         this.update({
             phase: 'failed',
-            error: reply
-                ? messageFrom(
-                      reply,
-                      'We couldn’t process your recitation. Your recording is safe, so please try again.',
-                  )
-                : null,
+            // Logging in again elsewhere, or waiting, can make these work.
+            canRetry:
+                isTemporary(reply) || [401, 419, 429].includes(reply.status),
+            error: messageFrom(
+                reply,
+                isTemporary(reply)
+                    ? 'We couldn’t process your recitation. Your recording is safe, so please try again.'
+                    : 'This recording can’t be graded. Nothing was counted, so you can start over.',
+            ),
         });
     }
 
-    private audioForm(audio: Blob): FormData {
+    private async sendForGrading(): Promise<Reply> {
+        const url = RecitationController.finish.url(this.sessionId ?? '');
+
+        if (this.options.cards === 0) {
+            const { recording } = this;
+
+            return this.withRetries(() =>
+                this.post(
+                    url,
+                    recording ? this.audioForm(recording) : new FormData(),
+                ),
+            );
+        }
+
+        for (const answer of this.answers) {
+            // It may still be on its way from earlier.
+            await answer.sending;
+
+            const reply = answer.saved
+                ? null
+                : await this.withRetries(() => this.sendAnswer(answer));
+
+            if (reply && !reply.ok) {
+                return reply;
+            }
+        }
+
+        return this.withRetries(() =>
+            this.post(url, JSON.stringify({ answered: this.answers.length })),
+        );
+    }
+
+    private async withRetries(send: () => Promise<Reply>): Promise<Reply> {
+        let reply = await send();
+
+        // Only a server or connection failure can succeed straight away.
+        for (
+            let attempt = 1;
+            attempt < FINISH_ATTEMPTS && isTemporary(reply) && !this.disposed;
+            attempt++
+        ) {
+            await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+            reply = await send();
+        }
+
+        return reply;
+    }
+
+    private audioForm(
+        audio: Blob,
+        fake = this.options.fakeTranscript(),
+    ): FormData {
         const form = new FormData();
-        const fake = this.options.fakeTranscript();
 
         form.append('audio', audio, `recitation.${this.extension}`);
 
@@ -593,6 +981,10 @@ export class RecitationRun {
         this.stream = null;
         void this.audioContext?.close();
         this.audioContext = null;
+        this.liveInput = null;
+        document.removeEventListener('visibilitychange', this.onVisible);
+        void this.wakeLock?.release();
+        this.wakeLock = null;
     }
 
     private update(changes: Partial<RecitationState>): void {
@@ -604,10 +996,44 @@ export class RecitationRun {
     }
 }
 
+function isTemporary({ status }: Reply): boolean {
+    return status === 0 || status >= 500;
+}
+
+/**
+ * Only our own error replies have a code. Anything else, such as "Server
+ * Error", comes from the framework and wouldn't help the user.
+ */
 function messageFrom(reply: Reply, fallback: string): string {
-    return typeof reply.data.message === 'string' && reply.status !== 422
-        ? reply.data.message
-        : fallback;
+    if (
+        typeof reply.data.error === 'string' &&
+        typeof reply.data.message === 'string'
+    ) {
+        return reply.data.message;
+    }
+
+    switch (reply.status) {
+        case 401:
+        case 419:
+            return 'You’ve been logged out. Log in again in another tab, then try again here.';
+        case 429:
+            return 'That’s too many requests at once. Wait a minute, then try again.';
+        default:
+            return fallback;
+    }
+}
+
+function microphoneError(error: unknown): string {
+    switch (error instanceof DOMException ? error.name : '') {
+        case 'NotFoundError':
+        case 'OverconstrainedError':
+            return 'No microphone was found. Connect one, then press Start again.';
+        case 'NotReadableError':
+        case 'AbortError':
+            return 'Your microphone isn’t responding. Close any other app that’s using it, then press Start again.';
+        default:
+            return 'Tefillin can’t hear you yet. Allow microphone access in your browser, then press Start again.';
+    }
 }
 
 function xsrfToken(): string {

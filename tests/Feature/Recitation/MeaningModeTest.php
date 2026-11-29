@@ -50,12 +50,13 @@ test('a paraphrase passes in Meaning mode and the verdict is stored and shown', 
     $results = reciteMeaning(SHEPHERD_PARAPHRASE);
     $attempt = Attempt::sole();
 
-    expect($results['units'][0]['grade'])->toBe(Grade::Good->value)
+    expect($results['units'][0]['grade'])->toBe(Grade::Easy->value)
+        ->and((float) $results['units'][0]['meaning']['kept'])->toBe(100.0)
         ->and($results['units'][0]['accuracy'])->toBeLessThan(95)
         ->and($results['units'][0]['strictness'])->toBe('meaning')
         ->and($results['units'][0]['meaning']['outcome'])->toBe('passed')
         ->and($attempt->strictness)->toBe(Strictness::Meaning)
-        ->and($attempt->grade)->toBe(Grade::Good)
+        ->and($attempt->grade)->toBe(Grade::Easy)
         ->and($attempt->meaning['outcome'])->toBe('passed')
         ->and($attempt->meaning['clauses'])->not->toBeEmpty();
 });
@@ -93,7 +94,7 @@ test('the practice screen can switch Meaning mode on for one session', function 
 
     $results = reciteMeaning(SHEPHERD_PARAPHRASE, ['strictness' => 'meaning']);
 
-    expect($results['units'][0]['grade'])->toBe(Grade::Good->value)
+    expect($results['units'][0]['grade'])->toBe(Grade::Easy->value)
         ->and($this->user->fresh()->strictness)->toBe(Strictness::Standard);
 });
 
@@ -108,4 +109,24 @@ test('an unknown strictness for a session is rejected', function () {
     $this->post(route('recitations.store'), ['unit_ids' => [$this->unit->id], 'strictness' => 'paraphrase'], ['Accept' => 'application/json'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('strictness');
+});
+
+test('how much meaning was kept sets when it is next due', function () {
+    $interval = function (float $covered): int {
+        $this->unit->reviewState()->delete();
+        $this->scorer->willCover($covered);
+        reciteMeaning(SHEPHERD_PARAPHRASE);
+
+        return $this->unit->reviewState()->sole()->interval_days;
+    };
+
+    // First reviews: Easy waits longer than Good, which waits longer than Again.
+    config(['tefillin.meaning.min_kept' => 0]);
+    $easy = $interval(1.0);
+    $good = $interval(0.9);
+
+    config(['tefillin.meaning.min_kept' => 100]);
+    $again = $interval(0.5);
+
+    expect($easy)->toBeGreaterThan($good)->and($good)->toBeGreaterThan($again);
 });

@@ -1,5 +1,6 @@
 <?php
 
+use App\Bible\Book;
 use App\Enums\Grade;
 use App\Enums\Strictness;
 use App\Grading\Aligner;
@@ -55,7 +56,7 @@ test('a recitation that passes word for word is never sent', function () {
         ->and($this->scorer->calls())->toBe([]);
 });
 
-test('a paraphrase that keeps the meaning is graded Good, with its word accuracy kept', function () {
+test('a paraphrase that keeps all of the meaning is graded Easy, and its word accuracy is unchanged', function () {
     $said = 'god loved the world so much that he gave his one and only son so that whoever believes in him will not perish but have eternal life';
     $before = gradeMeaning([JOHN_316], $said)->units[0];
 
@@ -63,7 +64,8 @@ test('a paraphrase that keeps the meaning is graded Good, with its word accuracy
 
     expect($before->grade)->toBe(Grade::Again)
         ->and($check->units[0]->outcome)->toBe(MeaningOutcome::Passed)
-        ->and($check->graded->units[0]->grade)->toBe(Grade::Good)
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Easy)
+        ->and($check->units[0]->kept)->toBe(1.0)
         ->and($check->graded->units[0]->accuracy)->toBe($before->accuracy)
         ->and($check->units[0]->model)->toBe('fake');
 });
@@ -157,7 +159,7 @@ test('a passage passes once every unit passes', function () {
     $check = checkMeaning($texts, 'the lord is my shepherd and i will not lack anything he makes me lie down in green fields and he leads me beside quiet waters');
 
     expect($check->passage->outcome)->toBe(MeaningOutcome::Passed)
-        ->and($check->graded->passage->grade)->toBe(Grade::Good);
+        ->and($check->graded->passage->grade)->toBe(Grade::Easy);
 });
 
 test('if the service is down the word grade stands', function () {
@@ -207,14 +209,116 @@ test('an added negation fails a recitation that passed word for word', function 
         ->and($check->graded->units[0]->grade)->toBe(Grade::Again);
 });
 
-test('other mistakes in a recitation that passed word for word stand', function () {
-    $said = 'for god so loved the world that he gave his only begotten son that whosoever believeth in him should not perish but have eternal life';
+const ONE_SYNONYM = 'for god so loved the world that he gave his only begotten son that whosoever believeth in him should not perish but have eternal life';
 
-    $check = checkMeaning([JOHN_316], $said);
+test('a reworded mistake raises a grade that passed on its words', function () {
+    $check = checkMeaning([JOHN_316], ONE_SYNONYM);
+
+    expect(gradeMeaning([JOHN_316], ONE_SYNONYM)->units[0]->grade)->toBe(Grade::Good)
+        ->and($check->units[0]->outcome)->toBe(MeaningOutcome::Raised)
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Easy)
+        ->and($check->passage->outcome)->toBe(MeaningOutcome::Raised)
+        ->and($check->graded->passage->grade)->toBe(Grade::Easy);
+});
+
+test('a grade that passed on its words is never lowered by the meaning score', function (Closure $scorer) {
+    $scorer($this->scorer);
+
+    $check = checkMeaning([JOHN_316], ONE_SYNONYM);
 
     expect($check->units[0]->outcome)->toBe(MeaningOutcome::NotNeeded)
-        ->and($check->graded->units[0]->grade)->toBe(gradeMeaning([JOHN_316], $said)->units[0]->grade)
-        ->and($check->passage->outcome)->toBe(MeaningOutcome::NotNeeded);
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Good)
+        ->and($check->graded->passage->grade)->toBe(Grade::Good);
+})->with([
+    'the meaning changed' => fn (FakeSimilarityScorer $scorer) => $scorer->willReturn(0.0),
+    'something was left out' => fn (FakeSimilarityScorer $scorer) => $scorer->willCover(0.0),
+    'the service cannot tell' => fn (FakeSimilarityScorer $scorer) => $scorer->willCover(null),
+    'the service is down' => fn (FakeSimilarityScorer $scorer) => $scorer->willFail(),
+]);
+
+const FULL_PARAPHRASE = 'for god so loved the world that he gave his only begotten son that whoever believes in him will not die but live forever';
+
+test('how much of the meaning was kept sets the grade of a paraphrase', function (float $covered, MeaningOutcome $outcome, Grade $grade) {
+    // Each clause counts for at least its share of words said right.
+    config(['tefillin.meaning.min_kept' => 85]);
+    $this->scorer->willCover($covered);
+
+    $check = checkMeaning([JOHN_316], FULL_PARAPHRASE);
+
+    expect($check->units[0]->outcome)->toBe($outcome)
+        ->and($check->graded->units[0]->grade)->toBe($grade);
+})->with([
+    'all of it' => [1.0, MeaningOutcome::Passed, Grade::Easy],
+    'most of it' => [0.86, MeaningOutcome::Passed, Grade::Good],
+    'some left out' => [0.75, MeaningOutcome::Passed, Grade::Hard],
+    'too much left out' => [0.0, MeaningOutcome::Incomplete, Grade::Again],
+]);
+
+test('keeping more of the meaning never gives a worse grade', function () {
+    $ratings = array_map(function (int $percent) {
+        $this->scorer = (new FakeSimilarityScorer)->willCover($percent / 100);
+
+        return checkMeaning([JOHN_316], FULL_PARAPHRASE)->graded->units[0]->grade->rating();
+    }, range(0, 100, 5));
+
+    $sorted = $ratings;
+    sort($sorted);
+
+    expect($ratings)->toBe($sorted);
+});
+
+test('a small gap keeps a grade from being Easy, however long the text', function () {
+    $this->scorer
+        ->willCover(0.5, 'but have everlasting life')
+        ->willCover(0.5, 'that whoever believes in him should not perish but have everlasting life');
+    $long = [JOHN_316, 'In the beginning God created the heaven and the earth. '.str_repeat('And God saw that it was good. ', 12)];
+
+    $check = checkMeaning($long, ONE_SYNONYM.' '.$long[1]);
+
+    expect($check->graded->passage->accuracy)->toBeGreaterThan(98)
+        ->and($check->graded->passage->grade)->toBe(Grade::Good);
+});
+
+test('a service that cannot tell how much was kept grades a pass Good, as before', function () {
+    $this->scorer->willCover(null);
+
+    $check = checkMeaning([JOHN_316], FULL_PARAPHRASE);
+
+    expect($check->units[0]->outcome)->toBe(MeaningOutcome::Passed)
+        ->and($check->units[0]->kept)->toBeNull()
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Good)
+        ->and($check->graded->passage->grade)->toBe(Grade::Good);
+});
+
+test('a clause that seems incomplete is measured again with the clauses either side', function () {
+    $this->scorer->willCover(0.0, 'but have everlasting life');
+
+    $check = checkMeaning([JOHN_316], FULL_PARAPHRASE);
+
+    expect($this->scorer->calls())->toHaveCount(2)
+        ->and($check->units[0]->kept)->toBe(1.0)
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Easy);
+});
+
+test('a hinted word is never counted as rewording', function () {
+    $hinted = array_search('everlasting', array_map(fn ($token) => $token->word, (new Normalizer)->tokens(JOHN_316, Strictness::Meaning)), true);
+
+    $check = checkMeaning([JOHN_316], JOHN_316, hinted: [$hinted]);
+
+    expect($check->units[0]->outcome)->toBe(MeaningOutcome::NotNeeded)
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Good)
+        ->and($this->scorer->calls())->toBe([]);
+});
+
+test('a dropped negation in a long clause fails a recitation that failed on its words', function () {
+    $check = checkMeaning(
+        ['The LORD is my shepherd; and surely I shall not want any good thing in all my days.'],
+        'the lord keeps me and surely i shall want any good thing in all my days',
+    );
+
+    expect($check->units[0]->outcome)->toBe(MeaningOutcome::Rejected)
+        ->and($check->units[0]->changedNegation())->toBeTrue()
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Again);
 });
 
 test('a passage that passed word for word fails when a unit dropped a negation', function () {
@@ -288,3 +392,32 @@ test('a clause with nothing said for it gets no second chance', function () {
     expect($check->units[0]->outcome)->toBe(MeaningOutcome::Rejected)
         ->and($this->scorer->calls())->toHaveCount(1);
 });
+
+test('saying God for the LORD is rewording, not a missing name', function () {
+    $check = checkMeaning(['The LORD is my shepherd; I shall not want.'], 'god is my shepherd i shall not want');
+
+    expect($check->units[0]->outcome)->toBe(MeaningOutcome::Passed)
+        ->and($check->graded->units[0]->grade)->toBe(Grade::Easy)
+        ->and($check->units[0]->clauses[0]->complete)->toBeTrue();
+});
+
+test('someone else\'s name is still missing, without asking the service', function (string $name) {
+    $check = checkMeaning(['The LORD is my shepherd; I shall not want.'], "{$name} is my shepherd i shall not want");
+
+    expect($check->units[0]->outcome)->toBe(MeaningOutcome::Rejected)
+        ->and($check->units[0]->clauses[0]->status)->toBe(ClauseStatus::MissingName)
+        ->and($check->units[0]->clauses[0]->detail)->toBe('LORD');
+})->with(['moses', 'jesus', 'satan', 'the king']);
+
+test('the book decides who a Lord without capitals is', function (?Book $book, MeaningOutcome $outcome) {
+    $text = 'but his delight is in the law of the Lord, and on his law he meditates day and night.';
+    $graded = gradeMeaning([$text], 'but he delights in the law of god and he meditates on his law day and night');
+
+    $check = (new SemanticVerseChecker($this->scorer))->check($graded, [$text], book: $book);
+
+    expect($check->units[0]->outcome)->toBe($outcome);
+})->with([
+    [Book::Psalms, MeaningOutcome::Passed],
+    [Book::Luke, MeaningOutcome::Rejected],
+    [null, MeaningOutcome::Rejected],
+]);

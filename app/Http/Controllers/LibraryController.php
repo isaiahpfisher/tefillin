@@ -35,7 +35,7 @@ class LibraryController extends Controller
     public function index(Request $request, LibraryTree $tree, LibraryItems $items): Response
     {
         return Inertia::render('library/index', [
-            'translations' => Translation::orderBy('code')->get(['id', 'code', 'name']),
+            'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
             'default_translation_id' => $this->user($request)->defaultTranslation()?->id,
             'tree' => $tree->for($this->user($request)),
             'collections' => $this->user($request)->collections()
@@ -90,7 +90,7 @@ class LibraryController extends Controller
     public function browse(Request $request): Response
     {
         return Inertia::render('library/browse', [
-            'translations' => Translation::orderBy('code')->get(['id', 'code', 'name']),
+            'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
             'default_translation_id' => $this->user($request)->defaultTranslation()?->id,
             'books' => array_map(fn (Book $book) => [
                 'number' => $book->value,

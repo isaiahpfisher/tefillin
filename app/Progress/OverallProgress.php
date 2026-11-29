@@ -113,19 +113,22 @@ class OverallProgress
     {
         $start = $today->startOfWeek(CarbonImmutable::SUNDAY)->subWeeks(self::CALENDAR_WEEKS - 1);
 
-        $counts = Attempt::where('user_id', $user->id)
-            ->whereNull('parent_attempt_id')
-            ->whereBetween('practiced_on', [$start->toDateString(), $today->toDateString()])
-            ->pluck('practiced_on')
-            ->map(fn (mixed $date) => CarbonImmutable::parse($date)->toDateString())
-            ->countBy();
+        $attempts = Attempt::where('user_id', $user->id)
+            ->whereBetween('practiced_on', [$start->toDateString(), $today->toDateString()]);
+        $date = fn (mixed $date) => CarbonImmutable::parse($date)->toDateString();
+
+        $counts = (clone $attempts)->wholeRecitations()->pluck('practiced_on')->map($date)->countBy();
+
+        // A day still counts if only verses from a deleted passage are left,
+        // as it does for the streak.
+        $practiced = $attempts->distinct()->pluck('practiced_on')->map($date)->flip();
 
         $days = [];
 
         for ($day = $start; $day <= $today->endOfWeek(CarbonImmutable::SATURDAY); $day = $day->addDay()) {
             $days[] = [
                 'date' => $day->toDateString(),
-                'count' => $day > $today ? null : (int) $counts->get($day->toDateString(), 0),
+                'count' => $day > $today ? null : (int) $counts->get($day->toDateString(), $practiced->has($day->toDateString()) ? 1 : 0),
             ];
         }
 
@@ -138,7 +141,7 @@ class OverallProgress
     private function recent(User $user): array
     {
         return array_values(Attempt::where('user_id', $user->id)
-            ->whereNull('parent_attempt_id')
+            ->wholeRecitations()
             ->with('attemptable')
             ->latest('id')
             ->limit(self::RECENT_ATTEMPTS)

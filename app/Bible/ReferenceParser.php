@@ -12,6 +12,9 @@ namespace App\Bible;
  *   Book 8:28            single verse
  *   Book 8:28–39         verse range
  *   Book 7:24–8:2        range across chapters, split per chapter
+ *   Book 3:16,18         several verses, or several chapters ("Book 23, 24")
+ *
+ * A segment with no book uses the one before it ("Rom 8:28; 12:1–2").
  */
 final class ReferenceParser
 {
@@ -22,34 +25,73 @@ final class ReferenceParser
      */
     public static function parse(string $input): array
     {
-        $segments = array_values(array_filter(
-            array_map('trim', explode(';', $input)),
-            fn (string $segment) => $segment !== '',
-        ));
+        $references = [];
+        $previous = null;
 
-        if ($segments === []) {
+        foreach (explode(';', $input) as $segment) {
+            // A comma before another book separates references, as a semicolon does.
+            foreach (preg_split('/,(?=[^,]*[a-z])/i', $segment) ?: [] as $part) {
+                $part = trim($part, " \t\n\r,");
+
+                if ($part !== '') {
+                    $references[] = $previous = self::parseSegment($part, $previous?->book);
+                }
+            }
+        }
+
+        if ($references === []) {
             throw new InvalidReference('', 'Enter at least one reference.');
         }
 
-        return array_map(self::parseSegment(...), $segments);
+        return $references;
     }
 
-    private static function parseSegment(string $segment): Reference
+    /**
+     * @param  Book|null  $previous  The book of the reference before this one, if any.
+     */
+    private static function parseSegment(string $segment, ?Book $previous): Reference
     {
         // Unify dashes and allow "John 3.16" for "John 3:16".
         $normalized = (string) preg_replace('/\s*[-–—]\s*/u', '-', $segment);
         $normalized = (string) preg_replace('/(\d)\.(\d)/', '$1:$2', $normalized);
 
-        if (! preg_match('/^(?<book>.*?[a-z].*?)\s*(?<numbers>\d[\d\s:\-]*)?$/iu', $normalized, $m)) {
+        if (preg_match('/^(?<book>.*?[a-z].*?)\s*(?<numbers>\d[\d\s:,\-]*)?$/iu', $normalized, $m)) {
+            $book = Book::find($m['book'])
+                ?? throw new InvalidReference($segment, "Unknown book “{$m['book']}”.");
+            $numbers = $m['numbers'] ?? '';
+        } elseif ($previous !== null && preg_match('/^\d[\d\s:,\-]*$/', $normalized)) {
+            $book = $previous;
+            $numbers = $normalized;
+        } else {
             throw new InvalidReference($segment, 'Start with a book name, like “Romans 8:28”.');
         }
 
-        $book = Book::find($m['book'])
-            ?? throw new InvalidReference($segment, "Unknown book “{$m['book']}”.");
+        return new Reference($segment, $book, self::list($segment, $book, (string) preg_replace('/\s+/', '', $numbers)));
+    }
 
-        $numbers = (string) preg_replace('/\s+/', '', $m['numbers'] ?? '');
+    /**
+     * After a verse, a bare number is another verse in the same chapter
+     * ("3:16,18"). Otherwise it's another chapter ("23, 24").
+     *
+     * @return list<VerseRange>
+     */
+    private static function list(string $segment, Book $book, string $numbers): array
+    {
+        $ranges = [];
+        $chapter = null;
 
-        return new Reference($segment, $book, self::ranges($segment, $book, $numbers));
+        foreach (explode(',', $numbers) as $part) {
+            if ($chapter !== null && ! str_contains($part, ':')) {
+                $part = "{$chapter}:{$part}";
+            }
+
+            $added = self::ranges($segment, $book, $part);
+            array_push($ranges, ...$added);
+            $last = end($added);
+            $chapter = $last !== false && (str_contains($part, ':') || $book->isSingleChapter()) ? $last->chapter : null;
+        }
+
+        return $ranges;
     }
 
     /**

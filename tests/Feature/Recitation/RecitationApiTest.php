@@ -151,6 +151,20 @@ test('with live feedback off, a hint can use the audio so far', function () {
     postRecitation('hint', ['audio' => audioUpload()], $session)->assertExactJson(['word' => 'the']);
 });
 
+test('transcribing audio for a hint uses the daily allowance, and stops when it is gone', function () {
+    config(['tefillin.daily_transcription_minutes' => 1]);
+    $session = startSession([$this->first->id]);
+
+    $this->transcriber->push('For God so loved', 60.0);
+    postRecitation('hint', ['audio' => audioUpload()], $session)->assertExactJson(['word' => 'the']);
+
+    expect(TranscriptionUsage::sole()->seconds)->toBe(60.0);
+
+    postRecitation('hint', ['audio' => audioUpload()], $session)->assertExactJson(['word' => 'world']);
+
+    expect($this->transcriber->calls())->toHaveCount(1);
+});
+
 test('a hint still works if its audio can not be transcribed', function () {
     $session = startSession([$this->first->id]);
     $this->transcriber->pushFailure();
@@ -497,6 +511,17 @@ test('an ESV outage at start is reported clearly', function () {
     postRecitation('store', ['unit_ids' => [$unit->id]])
         ->assertServiceUnavailable()
         ->assertJsonPath('error', 'esv_unavailable');
+});
+
+test('text that is missing is explained, and leaves no session behind', function () {
+    $unit = Unit::factory()->scripture(Book::John, 3, 16, Translation::factory()->create())->for($this->user)->create();
+
+    postRecitation('store', ['unit_ids' => [$unit->id]])
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'text_missing')
+        ->assertJsonPath('message', 'This can’t be recited. No text found for John 3:16.');
+
+    expect(RecitationSession::count())->toBe(0);
 });
 
 // Cleanup.

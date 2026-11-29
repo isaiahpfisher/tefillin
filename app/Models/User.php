@@ -27,15 +27,12 @@ use Illuminate\Support\Carbon;
  * @property int $stall_seconds
  * @property Carbon|null $email_verified_at
  * @property string $password
- * @property string|null $two_factor_secret
- * @property string|null $two_factor_recovery_codes
- * @property Carbon|null $two_factor_confirmed_at
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'timezone', 'strictness', 'threshold', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -62,9 +59,9 @@ class User extends Authenticatable
      */
     public function defaultTranslation(): ?Translation
     {
-        return Translation::find($this->default_translation_id)
-            ?? Translation::where('code', 'KJV')->first()
-            ?? Translation::orderBy('code')->first();
+        return Translation::available()->find($this->default_translation_id)
+            ?? Translation::available()->where('code', 'KJV')->first()
+            ?? Translation::available()->orderBy('code')->first();
     }
 
     /**

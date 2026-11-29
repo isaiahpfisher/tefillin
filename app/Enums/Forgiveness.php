@@ -18,4 +18,7 @@ enum Forgiveness: string
 
     /** The user said the reference aloud (§6.2). */
     case Reference = 'reference';
+
+    /** The user read the question aloud (§6.2). */
+    case Prompt = 'prompt';
 }

@@ -56,6 +56,20 @@ class Unit extends Model
         return $this->isScripture() ? $this->verseRange()?->label() : $this->prompt;
     }
 
+    /**
+     * Whether this is ESV text, from the ESV API or a custom text marked as
+     * ESV, so screens that show it need Crossway's notice (§4.3).
+     */
+    public function isEsv(): bool
+    {
+        return $this->translation?->isEsv() === true || $this->section?->document?->isEsv() === true;
+    }
+
+    public function translationCode(): ?string
+    {
+        return $this->translation->code ?? ($this->isEsv() ? 'ESV' : null);
+    }
+
     public function verseRange(): ?VerseRange
     {
         if ($this->book === null || $this->chapter === null || $this->verse === null) {

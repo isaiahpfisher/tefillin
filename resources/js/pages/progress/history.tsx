@@ -7,10 +7,15 @@ import {
     MeaningNote,
     MeaningStamp,
     passedClauses,
+    strictnessLabels,
 } from '@/components/meaning-note';
 import type { Meaning } from '@/components/meaning-note';
 import { ResultWords } from '@/components/recitation-words';
-import type { DiffWord } from '@/components/recitation-words';
+import {
+    Corrections,
+    MarkKey,
+    WhatYouSaid,
+} from '@/components/result-feedback';
 import { Button } from '@/components/ui/button';
 import {
     Collapsible,
@@ -22,7 +27,9 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatDay } from '@/lib/dates';
+import { formatDate, formatDay } from '@/lib/dates';
+import { toMarks } from '@/lib/marks';
+import type { DiffWord } from '@/lib/marks';
 import { unit as unitHistory } from '@/routes/history';
 import { index } from '@/routes/progress';
 import { create as recite } from '@/routes/recitations';
@@ -36,7 +43,6 @@ type Attempt = {
     target_words: number;
     strictness: string;
     threshold: number;
-    transcript: string | null;
     words: DiffWord[];
     meaning: Meaning | null;
 };
@@ -91,7 +97,7 @@ export default function History({
                             {[
                                 translation,
                                 next_due_on
-                                    ? `next due ${formatDay(next_due_on)}`
+                                    ? `next due ${formatDate(next_due_on)}`
                                     : 'not scheduled yet',
                             ]
                                 .filter(Boolean)
@@ -196,6 +202,8 @@ export default function History({
 }
 
 function AttemptRow({ attempt }: { attempt: Attempt }) {
+    const marks = toMarks(attempt.words, passedClauses(attempt.meaning));
+
     return (
         <li>
             <Collapsible>
@@ -211,30 +219,26 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                     </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="space-y-3 border-t px-4 py-4">
-                    <p className="ruled-lines font-scripture text-xl/[2.7rem]">
-                        <ResultWords
-                            words={attempt.words}
-                            paraphrased={passedClauses(attempt.meaning)}
-                        />
+                    <p className="ruled-lines ruled-lines-marked font-scripture text-xl/[3.25rem]">
+                        <ResultWords marks={marks} />
                     </p>
+                    <WhatYouSaid
+                        words={attempt.words}
+                        reworded={passedClauses(attempt.meaning)}
+                    />
+                    <MarkKey marks={marks} />
+                    <Corrections marks={marks} />
                     <MeaningNote
                         meaning={attempt.meaning}
                         words={attempt.words}
                     />
                     <p className="text-sm text-muted-foreground">
-                        <span className="capitalize">{attempt.strictness}</span>{' '}
+                        {strictnessLabels[attempt.strictness] ??
+                            attempt.strictness}{' '}
                         · {attempt.threshold}% to pass ·{' '}
                         {Math.max(attempt.target_words - attempt.errors, 0)} of{' '}
                         {attempt.target_words} words
                     </p>
-                    {attempt.transcript && (
-                        <p className="text-sm">
-                            <span className="font-medium">What you said: </span>
-                            <span className="text-muted-foreground">
-                                {attempt.transcript}
-                            </span>
-                        </p>
-                    )}
                 </CollapsibleContent>
             </Collapsible>
         </li>
@@ -285,7 +289,3 @@ function ScoreChart({ attempts }: { attempts: Attempt[] }) {
         </div>
     );
 }
-
-History.layout = {
-    breadcrumbs: [{ title: 'Progress', href: index() }],
-};

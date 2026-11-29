@@ -1,6 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
-import { dashboard } from '@/routes';
 import { index as library } from '@/routes/library';
 import { create as recite } from '@/routes/recitations';
 
@@ -65,6 +64,7 @@ export default function Dashboard({
                                     ) : (
                                         <Button asChild>
                                             <Link
+                                                aria-label={`Recite ${item.title.replace('Recite ', '')}`}
                                                 href={recite({
                                                     query: {
                                                         ...item.query,
@@ -105,7 +105,3 @@ export default function Dashboard({
         </>
     );
 }
-
-Dashboard.layout = {
-    breadcrumbs: [{ title: 'Today', href: dashboard() }],
-};

@@ -30,7 +30,18 @@
             }
         </style>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
+        @php($description = 'Memorize Scripture, catechisms, and creeds by saying them out loud. Every word is marked, and each card comes back right before you’d forget it.')
+        <meta name="description" content="{{ $description }}">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="{{ config('app.name') }}">
+        <meta property="og:title" content="{{ config('app.name') }}: memorize Scripture out loud">
+        <meta property="og:description" content="{{ $description }}">
+        <meta property="og:image" content="{{ asset('og.png') }}">
+        <meta property="og:image:width" content="1200">
+        <meta property="og:image:height" content="630">
+        <meta name="twitter:card" content="summary_large_image">
+
+        <link rel="icon" href="/favicon.ico" sizes="32x32">
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
@@ -39,7 +50,7 @@
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         <x-inertia::head>
-            <title>{{ config('app.name', 'Laravel') }}</title>
+            <title>{{ config('app.name') }}</title>
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">
