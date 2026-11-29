@@ -47,6 +47,8 @@ return [
         'base_url' => env('WHISPER_BASE_URL', 'https://api.openai.com/v1'),
         'model' => env('WHISPER_MODEL', 'whisper-1'),
         'timeout' => (int) env('WHISPER_TIMEOUT', 30),
+        // WhisperAI's model for live feedback over its realtime WebSocket.
+        'realtime_model' => env('WHISPER_REALTIME_MODEL', 'whisperai-realtime-pro'),
     ],
 
     'esv' => [

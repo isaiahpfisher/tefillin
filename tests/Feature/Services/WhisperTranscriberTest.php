@@ -64,3 +64,7 @@ test('it throws when the response has no text', function () {
 
     whisper()->transcribe(recording());
 })->throws(TranscriptionFailed::class, 'no text');
+
+test('the OpenAI endpoint can not stream, so live feedback pauses', function () {
+    (new WhisperTranscriber('sk-test', 'https://api.openai.test/v1', 'whisper-1', 30))->streamUrl();
+})->throws(TranscriptionFailed::class, 'can’t stream');

@@ -15,9 +15,15 @@ use Throwable;
  * start a transcript, then poll until it's done. The transcript is deleted
  * afterwards. WhisperAI keeps the uploaded audio itself and offers no way to
  * delete it (§5.9 asks that audio not be kept).
+ *
+ * Live audio goes over its realtime WebSocket instead, which the browser opens
+ * with a single-use token minted here.
  */
 class WhisperAiTranscriber implements Transcriber
 {
+    /** Seconds to wait for a realtime token; live feedback can't wait long. */
+    private const TOKEN_TIMEOUT = 10;
+
     /**
      * @param  int  $timeout  Seconds for the whole job, from upload to result.
      */
@@ -26,7 +32,29 @@ class WhisperAiTranscriber implements Transcriber
         private string $baseUrl,
         private int $timeout,
         private float $pollSeconds = 1.0,
+        private string $realtimeModel = 'whisperai-realtime-pro',
     ) {}
+
+    /**
+     * The token is single-use and expires after ten minutes, so the browser
+     * asks for a fresh URL each time it connects.
+     *
+     * No vocabulary is passed: the browser can read the URL, and the words in
+     * it would hint at what the passage says (§1.4).
+     */
+    public function streamUrl(): string
+    {
+        $response = $this->send(fn () => $this->request($this->now() + self::TOKEN_TIMEOUT)->post('realtime/token'));
+
+        $query = http_build_query([
+            'token' => $this->string($response, 'token'),
+            'speech_model' => $this->realtimeModel,
+            'sample_rate' => 16000,
+            'encoding' => 'pcm_s16le',
+        ]);
+
+        return preg_replace('#^http#', 'ws', rtrim($this->baseUrl, '/')).'/realtime/ws?'.$query;
+    }
 
     public function transcribe(File $audio, array $vocabulary = []): Transcript
     {

@@ -32,16 +32,17 @@ class RecitationEngine
     ) {}
 
     /**
-     * Judge audio recorded so far. Never affects the grade (§5.9).
+     * Judge what the live stream has heard so far. The browser sends the text,
+     * so it's trusted only for display and hint position, never the grade (§5.9).
      *
      * @return array{judgments: list<array{status: string, text?: string}>, reached_end: bool}
      *
-     * @throws TranscriptionFailed
      * @throws EsvRequestFailed
      */
-    public function live(RecitationSession $session, File $audio): array
+    public function live(RecitationSession $session, string $transcript): array
     {
-        $graded = $this->gradeAudio($session, $audio)[0];
+        $units = $session->units();
+        $graded = $this->gradeText($session, $units, $this->text->for($session, $units), $transcript);
         $position = LiveFeedback::position($graded->passage);
 
         $session->update(['position' => $position]);
@@ -162,11 +163,20 @@ class RecitationEngine
         $units = $session->units();
         $texts = $this->text->for($session, $units);
 
-        /** @var non-empty-list<string> $texts */
         $transcript = $this->transcriber->transcribe($audio, Vocabulary::from($texts));
 
-        $graded = $this->grader->gradePassage($texts, $transcript->text, $session->settings(), $session->hinted, $units[0]->book);
+        return [$this->gradeText($session, $units, $texts, $transcript->text), $transcript, $units, $texts];
+    }
 
-        return [$graded, $transcript, $units, $texts];
+    /**
+     * @param  list<Unit>  $units
+     * @param  list<string>  $texts
+     *
+     * @throws EsvRequestFailed
+     */
+    private function gradeText(RecitationSession $session, array $units, array $texts, string $transcript): GradedPassage
+    {
+        /** @var non-empty-list<string> $texts */
+        return $this->grader->gradePassage($texts, $transcript, $session->settings(), $session->hinted, $units[0]->book);
     }
 }

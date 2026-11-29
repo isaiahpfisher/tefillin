@@ -19,6 +19,15 @@ class WhisperTranscriber implements Transcriber
         private int $timeout,
     ) {}
 
+    /**
+     * The transcriptions endpoint only takes whole files, so live feedback
+     * stays paused with this driver.
+     */
+    public function streamUrl(): ?string
+    {
+        throw new TranscriptionFailed('This transcription service can’t stream live audio.');
+    }
+
     public function transcribe(File $audio, array $vocabulary = []): Transcript
     {
         $filename = $audio instanceof UploadedFile

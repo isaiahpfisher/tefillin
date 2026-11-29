@@ -53,11 +53,12 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * Protect our transcription key from abuse, per user (§5.9). Live requests
-     * arrive about every two seconds, so this allows double that.
+     * carry only text, sent at most every quarter second while words arrive,
+     * so this allows a little more than that.
      */
     protected function configureRateLimiting(): void
     {
-        RateLimiter::for('recitation-live', fn (Request $request) => Limit::perMinute(60)->by((string) $request->user()?->id));
+        RateLimiter::for('recitation-live', fn (Request $request) => Limit::perMinute(300)->by((string) $request->user()?->id));
         RateLimiter::for('recitation', fn (Request $request) => Limit::perMinute(30)->by((string) $request->user()?->id));
     }
 
@@ -80,6 +81,7 @@ class AppServiceProvider extends ServiceProvider
                 $this->requireKey('whisper'),
                 config()->string('services.whisper.base_url'),
                 config()->integer('services.whisper.timeout'),
+                realtimeModel: config()->string('services.whisper.realtime_model'),
             ),
             'fake' => $this->guardFake('whisper', new FakeTranscriber),
             default => throw new InvalidArgumentException('Unsupported Whisper driver ['.config('services.whisper.driver').'].'),

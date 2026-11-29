@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Recitation\LiveTranscriptRequest;
 use App\Http\Requests\Recitation\RecitationAudioRequest;
 use App\Http\Requests\Recitation\StartRecitationRequest;
 use App\Models\RecitationSession;
@@ -136,20 +137,32 @@ class RecitationController extends Controller
         }
     }
 
-    public function live(RecitationAudioRequest $request, RecitationSession $session, RecitationEngine $engine, Transcriber $transcriber): JsonResponse
+    /**
+     * Where the browser streams live audio (§5.9). A null URL means the fake
+     * transcriber is in use, and the browser sends its typed transcript instead.
+     */
+    public function stream(RecitationSession $session, Transcriber $transcriber): JsonResponse
     {
         if ($session->isCompleted()) {
             return $this->alreadyFinished();
         }
 
-        $audio = $this->audio($request);
-        abort_if($audio === null, 422);
+        try {
+            return response()->json(['url' => $transcriber->streamUrl()]);
+        } catch (TranscriptionFailed) {
+            return $this->unavailable('live_unavailable', 'Live feedback is paused.');
+        }
+    }
 
-        $this->useFakeTranscript($request, $transcriber);
+    public function live(LiveTranscriptRequest $request, RecitationSession $session, RecitationEngine $engine): JsonResponse
+    {
+        if ($session->isCompleted()) {
+            return $this->alreadyFinished();
+        }
 
         try {
-            return response()->json($engine->live($session, $audio));
-        } catch (TranscriptionFailed|EsvRequestFailed) {
+            return response()->json($engine->live($session, $request->string('transcript')->toString()));
+        } catch (EsvRequestFailed) {
             // The browser keeps recording and pauses the live display (§5.9).
             return $this->unavailable('live_unavailable', 'Live feedback is paused.');
         }

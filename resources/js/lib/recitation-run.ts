@@ -1,6 +1,8 @@
 import RecitationController from '@/actions/App/Http/Controllers/RecitationController';
+import { LiveStream } from '@/lib/live-stream';
 
-const LIVE_INTERVAL_MS = 2000;
+const LIVE_GAP_MS = 250;
+const FAKE_LIVE_MS = 1000;
 const TICK_MS = 250;
 const CHUNK_MS = 1000;
 const FINISH_ATTEMPTS = 3;
@@ -95,7 +97,22 @@ export class RecitationRun {
 
     private reachedEnd = false;
 
+    private liveStream: LiveStream | null = null;
+
     private liveBusy = false;
+
+    private liveTimer: number | undefined;
+
+    private lastLiveAt = 0;
+
+    /** The latest transcript heard, and the last one sent for judging. */
+    private heard = '';
+
+    private judged = '';
+
+    private streamPaused = false;
+
+    private judgingFailed = false;
 
     constructor(private options: Options) {}
 
@@ -174,6 +191,7 @@ export class RecitationRun {
         }
 
         this.clearTimers();
+        this.stopLive();
         this.update({ phase: 'submitting', stalled: false, error: null });
 
         this.recorder.onstop = () => {
@@ -238,6 +256,7 @@ export class RecitationRun {
     dispose(): void {
         this.disposed = true;
         this.clearTimers();
+        this.stopLive();
         this.release();
     }
 
@@ -259,9 +278,12 @@ export class RecitationRun {
         this.recorder.start(CHUNK_MS);
 
         this.audioContext = new AudioContext();
+        // Started without a click (autostart), the context may begin suspended.
+        void this.audioContext.resume();
         const analyser = this.audioContext.createAnalyser();
         analyser.fftSize = 2048;
-        this.audioContext.createMediaStreamSource(stream).connect(analyser);
+        const source = this.audioContext.createMediaStreamSource(stream);
+        source.connect(analyser);
         const samples = new Float32Array(analyser.fftSize);
 
         this.startedAt = performance.now();
@@ -271,16 +293,114 @@ export class RecitationRun {
             window.setInterval(() => this.tick(analyser, samples), TICK_MS),
         ];
 
-        // Auto-end relies on these updates, so with live feedback off the user
+        // Auto-end relies on live judgments, so with live feedback off the user
         // ends the recitation themselves.
         if (this.options.preferences.live_feedback) {
+            void this.startLive(this.audioContext, source);
+        }
+    }
+
+    /**
+     * Stream the microphone and judge each word as it's heard (§5.9, §6.3).
+     * With the fake transcriber there's no stream, so the typed transcript
+     * stands in for what was heard.
+     */
+    private async startLive(
+        context: AudioContext,
+        source: AudioNode,
+    ): Promise<void> {
+        const first = await this.requestStream();
+
+        if (this.state.phase !== 'listening' || this.disposed) {
+            return;
+        }
+
+        if (first !== null && first.url === null) {
             this.timers.push(
                 window.setInterval(
-                    () => void this.sendLive(),
-                    LIVE_INTERVAL_MS,
+                    () => this.hear(this.options.fakeTranscript()),
+                    FAKE_LIVE_MS,
                 ),
             );
+
+            return;
         }
+
+        this.liveStream = new LiveStream({
+            renew: async () => (await this.requestStream())?.url ?? null,
+            onTranscript: (text) => this.hear(text),
+            onPaused: (paused) => {
+                this.streamPaused = paused;
+                this.updateLivePaused();
+            },
+        });
+
+        try {
+            await this.liveStream.start(context, source, first?.url ?? null);
+        } catch {
+            this.stopLive();
+            this.streamPaused = true;
+            this.updateLivePaused();
+        }
+    }
+
+    /**
+     * A single-use stream URL; null if the server couldn't provide one.
+     */
+    private async requestStream(): Promise<{ url: string | null } | null> {
+        if (!this.sessionId) {
+            return null;
+        }
+
+        const reply = await this.post(
+            RecitationController.stream.url(this.sessionId),
+            new FormData(),
+        );
+
+        return reply.ok
+            ? {
+                  url:
+                      typeof reply.data.url === 'string'
+                          ? reply.data.url
+                          : null,
+              }
+            : null;
+    }
+
+    private stopLive(): void {
+        this.liveStream?.stop();
+        this.liveStream = null;
+        window.clearTimeout(this.liveTimer);
+        this.liveTimer = undefined;
+    }
+
+    /**
+     * Words arrive faster than they need judging, so keep one request in
+     * flight, space them out, and always judge the latest text.
+     */
+    private hear(text: string): void {
+        this.heard = text;
+
+        if (
+            this.liveBusy ||
+            this.liveTimer !== undefined ||
+            text === this.judged
+        ) {
+            return;
+        }
+
+        const wait = this.lastLiveAt + LIVE_GAP_MS - performance.now();
+
+        if (wait > 0) {
+            this.liveTimer = window.setTimeout(() => {
+                this.liveTimer = undefined;
+                this.hear(this.heard);
+            }, wait);
+
+            return;
+        }
+
+        void this.sendLive(text);
     }
 
     private tick(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>) {
@@ -320,18 +440,18 @@ export class RecitationRun {
     /**
      * Live results never affect the grade, so a failure only pauses the display.
      */
-    private async sendLive(): Promise<void> {
-        if (this.liveBusy || this.chunks.length === 0 || !this.sessionId) {
+    private async sendLive(text: string): Promise<void> {
+        if (!this.sessionId) {
             return;
         }
 
         this.liveBusy = true;
+        this.judged = text;
+        this.lastLiveAt = performance.now();
 
         const reply = await this.post(
             RecitationController.live.url(this.sessionId),
-            this.audioForm(
-                new Blob(this.chunks, { type: this.recorder?.mimeType }),
-            ),
+            JSON.stringify({ transcript: text }),
         );
 
         this.liveBusy = false;
@@ -340,14 +460,26 @@ export class RecitationRun {
             return;
         }
 
+        this.judgingFailed = !reply.ok;
+
         if (reply.ok) {
             this.reachedEnd = reply.data.reached_end === true;
-            this.update({
-                judgments: reply.data.judgments as Judgment[],
-                livePaused: false,
-            });
+            this.update({ judgments: reply.data.judgments as Judgment[] });
         } else {
-            this.update({ livePaused: true });
+            // Try the same text again, after a pause, so auto-end isn't missed.
+            this.judged = '';
+            this.lastLiveAt = performance.now() + 1000;
+        }
+
+        this.updateLivePaused();
+        this.hear(this.heard);
+    }
+
+    private updateLivePaused(): void {
+        const livePaused = this.streamPaused || this.judgingFailed;
+
+        if (livePaused !== this.state.livePaused) {
+            this.update({ livePaused });
         }
     }
 

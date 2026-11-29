@@ -120,13 +120,13 @@ test('in development the fake transcript is what gets graded', function () {
     finishPageSession($id, PAGE_SECRET)->assertOk()->assertJsonPath('units.0.grade', 'easy');
 });
 
-test('live feedback uses the fake transcript too', function () {
+test('in development there is no stream, so live feedback judges the typed transcript', function () {
     $id = startPageSession(['unit_ids' => [$this->unit->id]]);
 
-    $this->post(route('recitations.live', $id), [
-        'audio' => UploadedFile::fake()->create('recitation.webm', 10, 'audio/webm'),
-        'fake_transcript' => PAGE_SECRET,
-    ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('reached_end', true);
+    $this->post(route('recitations.stream', $id), [], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('url', null);
+    $this->post(route('recitations.live', $id), ['transcript' => PAGE_SECRET], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonPath('reached_end', true);
 });
 
 test('the results page shows the graded text and how to recite again', function () {
