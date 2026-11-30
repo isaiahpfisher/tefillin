@@ -1,18 +1,24 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { DividerCard } from '@/components/divider-card';
 import { GradeBadge } from '@/components/grade-badge';
-import { IndexCard, WordChanged, WordMissed } from '@/components/index-card';
+import {
+    IndexCard,
+    WordAdded,
+    WordAllowed,
+    WordChanged,
+    WordMissed,
+} from '@/components/index-card';
 import { Button } from '@/components/ui/button';
 import { dashboard, login, privacy, register } from '@/routes';
 
 const steps = [
     {
         title: 'Say it from memory',
-        body: "You see the reference and nothing else. The text stays hidden until you've finished.",
+        body: "You see only the reference or question. Your words can appear as you speak, and if you're stuck, you can ask for one word at a time. The rest stays hidden until you've finished.",
     },
     {
         title: 'See every word marked',
-        body: 'Missed words, swapped words, and extra words are all marked, the way a teacher would mark a page.',
+        body: 'Missed, swapped, and extra words are all marked, the way a teacher would mark a page. You can also read everything that was heard.',
     },
     {
         title: 'Get it back on time',
@@ -29,7 +35,7 @@ const dividers = [
     {
         tab: 'Catechism',
         sample: 'What is the chief end of man?',
-        body: 'The question is your prompt. The answer is what you recite.',
+        body: 'You get one question at a time. Each answer is recorded and graded on its own.',
     },
     {
         tab: 'Creeds',
@@ -43,24 +49,53 @@ const dividers = [
     },
 ];
 
+// Marked and counted as the results screen would for the whole verse.
 const strictness = [
     {
         name: 'Standard',
+        reference: 'John 3:16 · KJV',
+        sample: (
+            <>
+                but have <WordAdded counts={false}>eternal</WordAdded>{' '}
+                everlasting life.
+            </>
+        ),
         errors: '0 errors',
         errorsClass: 'text-grade-easy',
-        body: "You corrected yourself, so it's forgiven. So are small words like “the,” “and,” and “of.”",
+        body: "You corrected yourself, so it isn't counted. Small words like “the,” “and,” and “of” can be dropped or swapped, too.",
     },
     {
         name: 'Verbatim',
+        reference: 'John 3:16 · KJV',
+        sample: (
+            <>
+                but have <WordAdded>eternal</WordAdded> everlasting life.
+            </>
+        ),
         errors: '1 error',
         errorsClass: 'text-word-wrong',
-        body: "Every word counts. Restarting a line is still fine, because it isn't a memory error.",
+        body: "Every word counts, even one you go on to correct. Restarting a line is still fine, because it isn't a memory error.",
     },
     {
         name: 'Meaning',
+        reference: 'Psalm 23:1 · KJV',
+        sample: (
+            <>
+                I{' '}
+                <WordAllowed said="will" reworded>
+                    shall
+                </WordAllowed>{' '}
+                <WordAllowed said="lack" reworded>
+                    not
+                </WordAllowed>{' '}
+                <WordAllowed said="nothing" reworded>
+                    want.
+                </WordAllowed>
+            </>
+        ),
         errors: '0 errors',
         errorsClass: 'text-grade-easy',
-        body: 'Like Standard, and your own words pass too, as long as the meaning is the same. A dropped “not” or a missing name still fails.',
+        body: 'Like Standard, but your own words can pass if they keep the meaning. How much you keep helps decide when you see the card next. “God” can count for “the LORD,” but a dropped “not” still fails.',
     },
 ];
 
@@ -171,7 +206,14 @@ export default function Welcome() {
                 <Band title="Mark as hard as you want.">
                     <div className="grid gap-4 md:grid-cols-3">
                         {strictness.map(
-                            ({ name: level, errors, errorsClass, body }) => (
+                            ({
+                                name: level,
+                                reference,
+                                sample,
+                                errors,
+                                errorsClass,
+                                body,
+                            }) => (
                                 <div
                                     key={level}
                                     className="grid content-start gap-2.5 rounded-lg border bg-card p-5"
@@ -184,12 +226,11 @@ export default function Welcome() {
                                             {errors}
                                         </span>
                                     </h3>
-                                    <p className="font-scripture text-xl">
-                                        and have{' '}
-                                        <del className="font-pencil text-word-wrong">
-                                            eternal
-                                        </del>{' '}
-                                        everlasting life
+                                    <p className="font-reference text-sm text-muted-foreground">
+                                        {reference}
+                                    </p>
+                                    <p className="font-scripture text-xl/[3.25rem]">
+                                        {sample}
                                     </p>
                                     <p className="text-sm text-muted-foreground">
                                         {body}

@@ -19,7 +19,7 @@ const strictnessLevels = [
         value: 'meaning',
         title: 'Meaning',
         description:
-            'Graded like Standard first. If that fails, a recitation in your own words still passes when every part keeps its meaning. How much of the meaning you keep sets when it’s next due. Another name for the same person is fine, such as “God” for “the LORD.” A missing name still fails, and a dropped “not” fails even when the other words match.',
+            'Graded like Standard first. If that fails, a recitation in your own words still passes when every part keeps its meaning. How much of the meaning you keep sets when it’s next due. Another name for the same person is fine, such as “God” for “the LORD.” A missing name fails unless the words around it are almost all right. A dropped “not” fails even when the other words match.',
     },
 ];
 

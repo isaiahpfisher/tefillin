@@ -120,6 +120,7 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 - [x] 8.12 How much meaning was kept sets the grade in Meaning mode. Passing scores of 90% or more are Good
 - [x] 8.13 What the user said is always shown in full, live and in results and history
 - [x] 8.14 Meaning mode accepts other names that clearly mean the same, such as "God" for "the LORD"
+- [x] 8.15 Landing page matches the app: current marks, real KJV samples, and what Meaning mode does
 
 ## Later
 
