@@ -35,12 +35,12 @@ const dividers = [
     {
         tab: 'Catechism',
         sample: 'What is the chief end of man?',
-        body: 'You get one question at a time. Each answer is recorded and graded on its own.',
+        body: 'The Westminster Shorter Catechism is built in. You get one question at a time, and each answer is graded on its own.',
     },
     {
         tab: 'Creeds',
         sample: 'The Nicene Creed',
-        body: 'Learn it as one piece, or split it clause by clause.',
+        body: 'The Apostles’, Nicene, and Athanasian Creeds and the Chalcedonian Definition are built in. Recite one part or the whole thing.',
     },
     {
         tab: 'Your own',

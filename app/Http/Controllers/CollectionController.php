@@ -115,7 +115,7 @@ class CollectionController extends Controller
         $user = $this->owner($request, $collection);
         $request->validate(
             ['document_id' => ['required', 'integer', Rule::exists('documents', 'id')->where('user_id', $user->id)->whereNull('archived_at')]],
-            ['document_id.required' => 'Choose a custom text.'],
+            ['document_id.required' => 'Choose a text.'],
         );
 
         $items->add($collection, [Document::findOrFail($request->integer('document_id'))]);

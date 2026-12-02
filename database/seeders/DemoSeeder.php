@@ -5,10 +5,10 @@ namespace Database\Seeders;
 use App\Enums\Strictness;
 use App\Grading\Meaning\FakeSimilarityScorer;
 use App\Grading\Meaning\SemanticVerseChecker;
-use App\Library\AddScripture;
+use App\Library\AddBuiltInText;
+use App\Library\BuiltInText;
 use App\Library\CollectionItems;
 use App\Library\CreateDocument;
-use App\Library\LibraryItems;
 use App\Library\UnitText;
 use App\Models\Document;
 use App\Models\Passage;
@@ -29,7 +29,7 @@ use LogicException;
 use RuntimeException;
 
 /**
- * An account with six months of believable history, for demos. It's part of
+ * An account with three months of believable history, for demos. It's part of
  * `php artisan migrate:fresh --seed`, which erases the whole database first.
  * To add or reset only the demo account:
  *
@@ -52,10 +52,7 @@ class DemoSeeder extends Seeder
 
     public const PASSWORD = 'password';
 
-    /** Psalm 121 is practiced on each of these days, and something else today. */
-    private const STREAK_BEFORE_TODAY = 15;
-
-    private const FIRST_DAY = 170;
+    private const FIRST_DAY = 95;
 
     private const WORDS_PER_SECOND = 2.2;
 
@@ -150,178 +147,16 @@ class DemoSeeder extends Seeder
 
     private function planLibrary(): void
     {
-        // Due today: a well-known psalm that was hard won. Reciting it whole
-        // also reviews its three due verses.
-        $psalm23 = $this->passage('Ps 23');
-        $modern = ['maketh' => 'makes', 'leadeth' => 'leads', 'restoreth' => 'restores', 'preparest' => 'prepare', 'anointest' => 'anoint', 'runneth' => 'runs'];
-        $this->take($psalm23, 150, words: 45);
-        $this->take($psalm23, 147, $modern);
-        $this->take($psalm23, 144, ['leadeth' => 'leads', 'restoreth' => 'restores', 'preparest' => 'prepare', 'runneth' => 'runs']);
-        $this->take($psalm23, 138, ['leadeth' => 'leads', 'anointest' => 'anoint', 'runneth' => 'runs']);
-        $this->take($psalm23, 127, ['leadeth' => 'leads', 'runneth' => 'runs']);
-        $this->take($psalm23, 108, ['leadeth' => 'leads']);
-        $this->take($psalm23, 80, ['preparest' => 'prepare']);
-        $this->take($psalm23, 45);
-        $this->take($psalm23, 24);
-        $this->due(0, $psalm23, ...$psalm23->units->take(3));
-        $this->due(5, ...$psalm23->units->slice(3));
-
-        // Due today: the same word wrong again and again, for trouble words.
-        $john = $this->verse('John 3:16');
-        $eternal = ['everlasting' => 'eternal'];
-        $this->take($john, 120, [...$eternal, 'only begotten Son' => 'only Son', 'believeth' => 'believes']);
-        $this->take($john, 117, [...$eternal, 'believeth' => 'believes']);
-        $this->take($john, 110, $eternal);
-        $this->take($john, 95, $eternal);
-        $this->take($john, 60);
-        $this->take($john, 33, $eternal);
-        $this->take($john, 8);
-        $this->due(0, $john);
-
-        // Due today: short enough to recite live. It starts and ends with the
-        // same word, which used to end a recitation too soon.
-        $rejoice = $this->verse('Phil 4:4');
-        $this->take($rejoice, 40, ['alway' => 'always']);
-        $this->take($rejoice, 37);
-        $this->take($rejoice, 5);
-        $this->due(0, $rejoice);
-
-        // Being learned now, a little better every day.
-        $psalm121 = $this->passage('Ps 121');
-        $this->planPsalm121($psalm121);
-        $this->due(2, $psalm121, ...$psalm121->units);
-
-        // Recited today: every kind of mistake on one results page, between
-        // verses that were perfect.
-        $love = $this->passage('1 Cor 13:4-8');
-        $this->take(
-            $love,
-            0,
-            [
-                'long, and is kind' => 'long, is kind',
-                'easily ' => '',
-                'Charity never faileth' => 'Love never faileth',
-                'whether there be tongues, they shall cease; ' => '',
-                'it shall vanish' => 'it shall surely one day vanish',
-            ],
-            skip: 3,
-            hintAfter: 'Doth not behave itself',
-        );
-
-        // Meaning mode: own words that pass, and a dropped "not" that doesn't.
-        $peace = $this->passage('Phil 4:6-7');
-        $this->take($peace, 14, [
-            'Be careful for nothing' => 'Do not be anxious about anything',
-            'made known unto God' => 'known to God',
-            'passeth' => 'surpasses',
-            'shall keep' => 'will guard',
-            'through Christ' => 'in Christ',
-        ]);
-        $this->take($peace, 4);
-        $this->due(4, $peace, ...$peace->units);
-
-        $eagles = $this->verse('Isa 40:31');
-        $this->take($eagles, 7, ['and not be weary' => 'and be weary']);
-        $this->take($eagles, 6);
-        $this->take($eagles, 2);
-        $this->due(3, $eagles);
-
-        $romans = $this->passage('Rom 8:28-30');
-        $this->planHabit([
-            [$romans, ['Moreover whom' => 'And those whom']],
-            [$this->passage('Prov 3:5-6'), ['thine heart' => 'your heart']],
-            [$this->verse('Josh 1:9'), ['whithersoever' => 'wherever']],
-            [$this->passage('Eph 2:8-9'), ['lest any man' => 'so no man']],
-            [$this->verse('Heb 11:1'), ['evidence' => 'proof']],
-            [$this->passage('Gal 5:22-23'), ['temperance' => 'patience']],
-        ]);
-
-        // Added, but not recited yet.
-        $this->passage('Matt 5:3-12');
-
-        app(LibraryItems::class)->archive($this->passage('1 Thess 5:16-18'));
-
         $catechism = $this->planCatechism();
         $this->planCreed();
-        $this->addEsvTexts();
+        $this->planEsvTexts();
 
-        $this->collection('Comfort', Strictness::Standard, 85, [$psalm23, $psalm121, $romans]);
-        $this->collection('In my own words', Strictness::Meaning, 90, [$peace, $eagles]);
         $this->collection('Word for word', Strictness::Verbatim, 95, [$catechism]);
-    }
-
-    private function planPsalm121(Passage $passage): void
-    {
-        $swaps = [
-            'unto the hills' => 'to the hills',
-            'cometh' => 'comes',
-            'suffer' => 'allow',
-            'keepeth' => 'keeps',
-            'neither slumber' => 'never slumber',
-            'shade' => 'shadow',
-            'smite' => 'strike',
-            'preserve' => 'keep',
-            'evermore' => 'ever',
-        ];
-
-        // How far they got, then how many of those words were still wrong.
-        $words = [22, 34, 46, 58, 70, 85];
-        $wrong = [9, 9, 8, 7, 6, 5, 4, 3, 3, 2, 2, 1, 1, 1, 0];
-
-        for ($day = 0; $day < self::STREAK_BEFORE_TODAY; $day++) {
-            $this->take(
-                $passage,
-                self::STREAK_BEFORE_TODAY - $day,
-                array_slice($swaps, 0, $wrong[$day]),
-                words: $words[$day] ?? null,
-            );
-        }
-    }
-
-    /**
-     * Regular practice of verses that are now memorized. It stops the day
-     * before the streak starts, so the streak is always the same length.
-     *
-     * @param  list<array{Unit|Passage, array<string, string>}>  $items  Each with a mistake that's made now and then.
-     */
-    private function planHabit(array $items): void
-    {
-        $turn = 0;
-
-        for ($daysAgo = self::FIRST_DAY; $daysAgo > self::STREAK_BEFORE_TODAY + 1; $daysAgo--) {
-            // Days off, then a steadier habit and more each day over time.
-            $steady = $daysAgo < 90;
-            $dayOff = $steady ? $daysAgo % 6 === 0 : in_array($daysAgo % 7, [0, 2, 3, 5], true);
-
-            if ($dayOff) {
-                continue;
-            }
-
-            $count = $steady ? 1 + $daysAgo % 3 : 1;
-
-            for ($i = 0; $i < $count; $i++) {
-                [$item, $mistake] = $items[$turn % count($items)];
-
-                $this->take($item, $daysAgo, $turn % 5 === 0 ? $mistake : []);
-                $turn++;
-            }
-        }
     }
 
     private function planCatechism(): Document
     {
-        $document = $this->document('Westminster Shorter Catechism', [
-            'Questions 1–3' => [
-                'What is the chief end of man?' => 'Man’s chief end is to glorify God, and to enjoy him forever.',
-                'What rule hath God given to direct us how we may glorify and enjoy him?' => 'The Word of God, which is contained in the Scriptures of the Old and New Testaments, is the only rule to direct us how we may glorify and enjoy him.',
-                'What do the Scriptures principally teach?' => 'The Scriptures principally teach what man is to believe concerning God, and what duty God requires of man.',
-            ],
-            'Questions 4–6' => [
-                'What is God?' => 'God is a Spirit, infinite, eternal, and unchangeable, in his being, wisdom, power, holiness, justice, goodness, and truth.',
-                'Are there more Gods than one?' => 'There is but one only, the living and true God.',
-                'How many persons are there in the Godhead?' => 'There are three persons in the Godhead; the Father, the Son, and the Holy Ghost; and these three are one God, the same in substance, equal in power and glory.',
-            ],
-        ]);
+        $document = app(AddBuiltInText::class)($this->user, BuiltInText::ShorterCatechism, range(1, 6));
 
         [$end, $rule, $teach, $god] = $document->units()->get()->all();
 
@@ -347,33 +182,87 @@ class DemoSeeder extends Seeder
 
     private function planCreed(): void
     {
-        $document = $this->document('The Apostles’ Creed', [
-            '' => [
-                'I believe in God the Father Almighty, Maker of heaven and earth.',
-                'And in Jesus Christ his only Son our Lord; who was conceived by the Holy Ghost, born of the Virgin Mary, suffered under Pontius Pilate, was crucified, dead, and buried; he descended into hell; the third day he rose again from the dead; he ascended into heaven, and sitteth on the right hand of God the Father Almighty; from thence he shall come to judge the quick and the dead.',
-                'I believe in the Holy Ghost; the holy catholic Church; the communion of saints; the forgiveness of sins; the resurrection of the body; and the life everlasting. Amen.',
-            ],
-        ]);
-        $creed = Passage::whereIn('section_id', $document->sections()->select('id'))->firstOrFail();
+        $creed = $this->whole(app(AddBuiltInText::class)($this->user, BuiltInText::ApostlesCreed));
 
         $this->take($creed, 92, ['Maker' => 'Creator', 'sitteth on' => 'sits at', 'quick' => 'living', 'from thence' => 'from there']);
         $this->take($creed, 89, ['sitteth on' => 'sits at', 'quick' => 'living']);
         $this->take($creed, 76, ['quick' => 'living']);
         $this->take($creed, 31);
+
+        // Recited today: several kinds of mistake on one results page.
+        $this->take(
+            $creed,
+            0,
+            [
+                'suffered under Pontius Pilate, ' => 'suffered ',
+                'dead, and buried' => 'dead, buried',
+                'quick' => 'living',
+                'he shall come' => 'he shall surely one day come',
+            ],
+            hintAfter: 'born of the Virgin',
+        );
     }
 
     /**
-     * ESV chapters as custom texts, not recited yet. This works while the ESV
-     * option is off. "ESV" in their titles shows Crossway's notice (§4.3).
+     * ESV chapters as custom texts. This works while the ESV option is off.
+     * Their titles don't say "ESV", so is_esv is false for them.
      */
-    private function addEsvTexts(): void
+    private function planEsvTexts(): void
     {
         /** @var array{texts: array<string, array<string, string>>} $data */
         $data = json_decode((string) file_get_contents(database_path('data/demo-esv.json')), true, flags: JSON_THROW_ON_ERROR);
 
-        foreach ($data['texts'] as $title => $verses) {
-            $this->document($title, ['' => $verses]);
-        }
+        $this->planPsalm1($this->whole($this->document('Psalm 1', ['' => $data['texts']['Psalm 1']])));
+        $this->planGalatians1($this->whole($this->document('Galatians 1', ['' => $data['texts']['Galatians 1']])));
+    }
+
+    /**
+     * Memorized, after one word that was hard to get right.
+     */
+    private function planPsalm1(Passage $psalm): void
+    {
+        $scoffers = ['scoffers' => 'mockers'];
+
+        $this->take($psalm, 70, words: 60);
+        $this->take($psalm, 67, [...$scoffers, 'meditates' => 'thinks', 'yields' => 'bears', 'wither' => 'fade', 'drives' => 'blows', 'congregation' => 'assembly']);
+        $this->take($psalm, 63, [...$scoffers, 'yields' => 'bears', 'drives' => 'blows', 'congregation' => 'assembly']);
+        $this->take($psalm, 56, [...$scoffers, 'congregation' => 'assembly']);
+        $this->take($psalm, 44, $scoffers);
+        $this->take($psalm, 26, $scoffers);
+        $this->take($psalm, 9);
+        // Due today as a whole. Its verses aren't, so it's listed only once.
+        $this->due(0, $psalm);
+        $this->due(4, ...$psalm->units);
+    }
+
+    /**
+     * Still being learned: a little further each time, then fewer mistakes.
+     */
+    private function planGalatians1(Passage $galatians): void
+    {
+        $mistakes = [
+            'accursed' => 'cursed',
+            'consult with' => 'speak to',
+            'Cephas' => 'Peter',
+            'distort' => 'twist',
+            'fifteen days' => 'fourteen days',
+            'deserting' => 'leaving',
+            'astonished' => 'amazed',
+            'extremely zealous' => 'very zealous',
+            'revelation' => 'vision',
+            'regions' => 'lands',
+        ];
+
+        $this->take($galatians, 38, $mistakes, words: 110);
+        $this->take($galatians, 35, $mistakes, words: 190);
+        $this->take($galatians, 31, $mistakes, words: 290);
+        $this->take($galatians, 27, $mistakes, skip: 20);
+        $this->take($galatians, 22, array_slice($mistakes, 0, 8));
+        $this->take($galatians, 17, array_slice($mistakes, 0, 6));
+        $this->take($galatians, 12, array_slice($mistakes, 0, 4));
+        $this->take($galatians, 7, array_slice($mistakes, 0, 3));
+        $this->take($galatians, 2, array_slice($mistakes, 0, 2));
+        $this->due(2, $galatians, ...$galatians->units);
     }
 
     /**
@@ -531,14 +420,12 @@ class DemoSeeder extends Seeder
         return PracticeDay::of(CarbonImmutable::parse($day->date)->addDays($days)->toDateString(), $day->timezone);
     }
 
-    private function passage(string $reference): Passage
+    /**
+     * Reciting all of a text that has one section.
+     */
+    private function whole(Document $document): Passage
     {
-        return app(AddScripture::class)($this->user, $this->kjv, $reference)->passages[0];
-    }
-
-    private function verse(string $reference): Unit
-    {
-        return app(AddScripture::class)($this->user, $this->kjv, $reference)->units[0];
+        return Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
     }
 
     /**

@@ -85,7 +85,7 @@ class LibraryItems
     public function archivedRows(User $user): array
     {
         $documents = $user->documents()->whereNotNull('archived_at')->orderBy('title')->get()
-            ->map(fn (Document $document) => ['type' => 'document', 'id' => $document->id, 'label' => $document->title, 'detail' => 'Custom text']);
+            ->map(fn (Document $document) => ['type' => 'document', 'id' => $document->id, 'label' => $document->title, 'detail' => $document->kind()]);
 
         $passages = $user->passages()->whereNotNull('archived_at')->whereNull('section_id')->with('translation')->orderBy('book')->orderBy('chapter')->orderBy('start_verse')->get()
             ->map(fn (Passage $passage) => ['type' => 'passage', 'id' => $passage->id, 'label' => $passage->label(), 'detail' => $passage->translation?->code]);

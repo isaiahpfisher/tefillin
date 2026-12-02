@@ -1,6 +1,6 @@
 # Tefillin — Product Specification
 
-_Draft v1.6 · November 29, 2026_
+_Draft v1.7 · November 30, 2026_
 
 ## 1. Overview
 
@@ -54,7 +54,7 @@ Principles:
 | **Prompt**          | Optional text shown to the user but not graded. For scripture, the reference ("Romans 8:28"); for custom text, user-defined (e.g., a catechism question). |
 | **Recitation text** | The text the user must recite; what gets graded.                                                                                                          |
 | **Passage**         | An ordered group of units within a single chapter (or custom-text section) that is also reviewed as a whole. Has its own schedule.                        |
-| **Document**        | A custom text (e.g., Westminster Shorter Catechism). Structured as document → section (optional) → unit.                                                  |
+| **Document**        | A built-in or custom text (e.g., Westminster Shorter Catechism). Structured as document → section (optional) → unit.                                      |
 | **Collection**      | A user-created named group of verses, passages, and/or custom documents (e.g., "Sermon on the Mount," "Catechism"). Carries strictness settings.          |
 | **Translation**     | Each scripture unit belongs to exactly one translation.                                                                                                   |
 
@@ -129,7 +129,26 @@ What an addition creates:
 | Whole book                                   | One passage per chapter, grouped under the book |
 | Range crossing chapters (e.g., Rom 7:24–8:2) | Split into one passage per chapter              |
 
-### 4.5 Custom texts
+### 4.5 Catechisms, creeds, and custom texts
+
+**Built-in texts:** these come with the app, and like the KJV they're public domain, the same for everyone, and can't be edited.
+
+| Text                          | Items                                  |
+| ----------------------------- | -------------------------------------- |
+| Apostles' Creed               | 3                                      |
+| Nicene Creed                  | 5, in the form Protestant churches use |
+| Athanasian Creed              | 44                                     |
+| Chalcedonian Definition       | 8                                      |
+| Westminster Shorter Catechism | 107 questions                          |
+
+- **Catechism questions are added one by one**, or all at once, and more can be added later. They aren't grouped into sections. Like single verses, they have no passage: each has only its own schedule. They keep their usual numbers and order, and due questions that are next to each other are still reviewed together (§7.1).
+- **A creed is added whole**, and is also a passage.
+- Adding something again changes nothing, or restores the text if it's archived.
+- A unit stores which item it is, never the words. Correcting the wording in a release corrects it for everyone, and schedules and history are kept. Past attempts keep the text they were graded against.
+- Built-in texts are listed apart from custom texts in the library.
+- The words are in `resources/data/texts`. Its README gives their sources. They use the spellings a transcriber writes ("forever", not "for ever"), so spelling is never graded as a mistake.
+
+The rest of this section is about custom texts.
 
 **Input formats (v1):** pasted text, `.txt`, `.md`. No `.docx` or `.pdf`.
 
@@ -142,10 +161,12 @@ What an addition creates:
 
 **Auto-split on import:** the app proposes units based on blank lines, numbered items, or `Q.` / `A.` patterns. The user can merge, split, and edit units before saving.
 
+**Sections:** Markdown headings start sections on import, except a lone `#` heading, which is the title. In the editor, before or after saving, the user can start a section at any unit, add, name, or combine sections, and move units between them. Units keep their history and schedule when they change sections. Reciting a whole section has its own schedule. When sections are combined, the upper one keeps its schedule and the lower one's is retired, with its past attempts kept. Collections show a text's sections, and link to the editor for custom texts.
+
 Examples:
 
-- _Westminster Shorter Catechism:_ 107 units; prompt = question, recitation text = answer.
-- _Nicene Creed:_ one unit, or split by clause, at the user's choice.
+- _Heidelberg Catechism:_ 129 units; prompt = question, recitation text = answer.
+- _A prayer:_ one unit, or split by clause, at the user's choice.
 
 **Editing after practice:**
 
@@ -156,7 +177,7 @@ Examples:
 
 ### 4.6 Organization
 
-- **Fixed library tree:** translation → book → chapter → verses. Custom documents appear in their own section.
+- **Fixed library tree:** translation → book → chapter → verses. Built-in catechisms and creeds, and custom texts, each have their own section.
 - **Collections:** user-created groups that can contain scripture passages, verses, and custom documents together.
 - **Strictness and threshold are set per collection**, with a global default for items outside any collection.
 - **Strictness conflict rule:**

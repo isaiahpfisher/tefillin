@@ -4,11 +4,13 @@ namespace App\Models;
 
 use App\Bible\Book;
 use App\Bible\VerseRange;
+use App\Library\BuiltInText;
 use App\Models\Concerns\InCollections;
 use App\Models\Concerns\Reviewable;
 use Database\Factories\UnitFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,9 +19,9 @@ use Illuminate\Support\Carbon;
 
 /**
  * The atomic graded and scheduled item (§2): a scripture verse in one
- * translation, or one unit of a custom text.
+ * translation, or one unit of a built-in or custom text.
  *
- * Scripture text is never stored on the unit; see App\Library\UnitText.
+ * Only custom text is stored on the unit; see App\Library\UnitText.
  *
  * @property int $id
  * @property int $user_id
@@ -28,6 +30,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $chapter
  * @property int|null $verse
  * @property int|null $section_id
+ * @property BuiltInText|null $built_in_text
+ * @property int|null $item_number
  * @property int $position
  * @property string|null $prompt
  * @property string|null $recitation_text
@@ -36,7 +40,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'translation_id', 'book', 'chapter', 'verse', 'section_id', 'position', 'prompt', 'recitation_text'])]
+#[Fillable(['user_id', 'translation_id', 'book', 'chapter', 'verse', 'section_id', 'built_in_text', 'item_number', 'position', 'prompt', 'recitation_text'])]
 class Unit extends Model
 {
     /** @use HasFactory<UnitFactory> */
@@ -54,6 +58,26 @@ class Unit extends Model
     public function promptText(): ?string
     {
         return $this->isScripture() ? $this->verseRange()?->label() : $this->prompt;
+    }
+
+    /**
+     * The words of a built-in text's item, which aren't stored on the unit.
+     *
+     * @return array{prompt: string|null, text: string}|null
+     */
+    public function builtInItem(): ?array
+    {
+        return $this->item_number === null ? null : $this->built_in_text?->item($this->item_number);
+    }
+
+    /**
+     * A built-in item's prompt comes with its words.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function prompt(): Attribute
+    {
+        return Attribute::get(fn (?string $value) => $this->builtInItem()['prompt'] ?? $value);
     }
 
     /**
@@ -128,6 +152,7 @@ class Unit extends Model
     {
         return [
             'book' => Book::class,
+            'built_in_text' => BuiltInText::class,
             'archived_at' => 'datetime',
         ];
     }

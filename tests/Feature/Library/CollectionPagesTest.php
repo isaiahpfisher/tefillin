@@ -1,6 +1,9 @@
 <?php
 
 use App\Enums\Strictness;
+use App\Library\AddBuiltInText;
+use App\Library\BuiltInText;
+use App\Library\CollectionItems;
 use App\Models\Collection;
 use App\Models\Document;
 use App\Models\Passage;
@@ -118,6 +121,19 @@ test('a custom text is listed by section and offered until it is added', functio
         ->and($props['items'][0]['query'])->toBeNull()
         ->and($props['items'][0]['sections'][0]['label'])->toBe('Part one')
         ->and($props['items'][0]['sections'][0]['query'])->toBe(['units' => [$unit->id]]);
+});
+
+test('a collection links to the editor for a custom text, but not a built-in one', function () {
+    [$document] = customDocument($this->user);
+    $builtIn = app(AddBuiltInText::class)($this->user, BuiltInText::ApostlesCreed);
+    app(CollectionItems::class)->add($this->collection, [$document, $builtIn]);
+
+    $items = collectionProps($this->collection)['items'];
+
+    expect(array_column($items, 'can_edit'))->toBe([true, false]);
+
+    $this->get(route('documents.edit', $document))->assertOk();
+    $this->get(route('documents.edit', $builtIn))->assertNotFound();
 });
 
 test('someone else\'s custom text can not be added', function () {

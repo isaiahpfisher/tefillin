@@ -1,20 +1,25 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { DueLabel } from '@/components/due-label';
-import { EsvNotice } from '@/components/esv-notice';
 import { ItemActions } from '@/components/item-actions';
 import { Button } from '@/components/ui/button';
 import {
     passage as passageHistory,
     unit as unitHistory,
 } from '@/routes/history';
+import { index as builtInTexts } from '@/routes/built-in-texts';
 import { edit } from '@/routes/documents';
 import { index as library } from '@/routes/library';
 import { create as recite } from '@/routes/recitations';
 
 type Scheduled = { due_on: string | null; is_due: boolean };
 
-type Unit = Scheduled & { id: number; prompt: string | null; text: string };
+type Unit = Scheduled & {
+    id: number;
+    question_number: number | null;
+    prompt: string | null;
+    text: string;
+};
 
 type Section = {
     id: number;
@@ -26,12 +31,15 @@ type Section = {
 export default function ShowDocument({
     id,
     title,
-    is_esv,
+    built_in,
+    has_more,
     sections,
 }: {
     id: number;
     is_esv: boolean;
     title: string;
+    built_in: boolean;
+    has_more: boolean;
     sections: Section[];
 }) {
     return (
@@ -52,9 +60,18 @@ export default function ShowDocument({
                             {title}
                         </h1>
                         <span className="flex items-center gap-2">
-                            <Button asChild size="sm" variant="outline">
-                                <Link href={edit(id)}>Edit</Link>
-                            </Button>
+                            {!built_in && (
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href={edit(id)}>Edit</Link>
+                                </Button>
+                            )}
+                            {has_more && (
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href={builtInTexts()}>
+                                        Add questions
+                                    </Link>
+                                </Button>
+                            )}
                             <ItemActions
                                 type="document"
                                 id={id}
@@ -68,7 +85,10 @@ export default function ShowDocument({
                     <section key={section.id} className="space-y-2">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                             <h2 className="font-semibold">
-                                {section.title ?? 'All items'}
+                                {section.title ??
+                                    (sections.length > 1
+                                        ? 'Untitled section'
+                                        : 'All items')}
                                 <span className="ml-2 text-sm font-normal text-muted-foreground">
                                     {section.units.length}{' '}
                                     {section.units.length === 1
@@ -121,6 +141,12 @@ export default function ShowDocument({
                                     <div className="min-w-0">
                                         {unit.prompt && (
                                             <p className="mb-1 font-medium">
+                                                {unit.question_number && (
+                                                    <span className="mr-2 font-reference text-sm font-normal text-muted-foreground">
+                                                        Q.{' '}
+                                                        {unit.question_number}
+                                                    </span>
+                                                )}
                                                 {unit.prompt}
                                             </p>
                                         )}
@@ -164,8 +190,6 @@ export default function ShowDocument({
                         </ol>
                     </section>
                 ))}
-
-                {is_esv && <EsvNotice />}
             </div>
         </>
     );

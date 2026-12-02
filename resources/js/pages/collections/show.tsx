@@ -30,6 +30,7 @@ import {
     unit as unitHistory,
 } from '@/routes/history';
 import { index as library } from '@/routes/library';
+import { edit as editDocument } from '@/routes/documents';
 import { create as recite } from '@/routes/recitations';
 import { errorProps } from '@/lib/utils';
 
@@ -50,6 +51,8 @@ type Item = Scheduled & {
     label: string;
     detail: string | null;
     query: ReciteQuery | null;
+    /** Only for documents. A built-in text can't be edited. */
+    can_edit?: boolean;
     sections: Section[];
 };
 
@@ -183,7 +186,7 @@ export default function ShowCollection({
                                 <>
                                     <div className="grid gap-2">
                                         <Label htmlFor="document_id">
-                                            Custom text
+                                            Catechism, creed, or custom text
                                         </Label>
                                         <Select name="document_id">
                                             <SelectTrigger
@@ -194,7 +197,7 @@ export default function ShowCollection({
                                                 )}
                                                 className="w-full"
                                             >
-                                                <SelectValue placeholder="Choose a custom text" />
+                                                <SelectValue placeholder="Choose a text" />
                                             </SelectTrigger>
                                             <SelectContent>
                                                 {documents.map((document) => (
@@ -216,6 +219,12 @@ export default function ShowCollection({
                                             id="document_id-error"
                                             message={errors.document_id}
                                         />
+                                        <p className="text-sm text-muted-foreground">
+                                            A custom text keeps its sections
+                                            here. Once it’s added, choose “Edit
+                                            sections” to change how its items
+                                            are grouped.
+                                        </p>
                                     </div>
                                 </>
                             )}
@@ -279,6 +288,15 @@ function ItemRow({ item, collection }: { item: Item; collection: Collection }) {
                     )}
                 </span>
                 <span className="flex items-center gap-3">
+                    {item.can_edit && (
+                        <Link
+                            aria-label={`Edit sections of ${item.label}`}
+                            href={editDocument(item.id)}
+                            className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                        >
+                            Edit sections
+                        </Link>
+                    )}
                     {item.query && (
                         <ReciteActions
                             label={item.label}

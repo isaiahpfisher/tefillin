@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { index as builtInTexts } from '@/routes/built-in-texts';
 import { index as library } from '@/routes/library';
 import { errorProps } from '@/lib/utils';
 
@@ -90,7 +91,7 @@ export default function CreateDocument() {
                         description={
                             sections === null
                                 ? 'Catechisms, creeds, or anything else you want to memorize.'
-                                : 'Check how the text was divided. Each item is reviewed on its own.'
+                                : 'Check how the text was divided into items, and group them into sections if you like.'
                         }
                     />
                 </div>
@@ -116,6 +117,24 @@ export default function CreateDocument() {
                                 id="text-error"
                                 message={http.errors.text}
                             />
+                            <p className="max-w-prose text-sm text-muted-foreground">
+                                The Westminster Shorter Catechism and four
+                                creeds are built in.{' '}
+                                <Link
+                                    href={builtInTexts()}
+                                    className="font-medium text-foreground underline underline-offset-4"
+                                >
+                                    Add one of those instead
+                                </Link>
+                            </p>
+                            <p className="max-w-prose text-sm text-muted-foreground">
+                                To group items into sections, put a heading like{' '}
+                                <code className="font-reference">
+                                    ## Questions 1–10
+                                </code>{' '}
+                                on its own line above each group. You can also
+                                add sections in the next step.
+                            </p>
                         </div>
 
                         <div className="grid gap-2">

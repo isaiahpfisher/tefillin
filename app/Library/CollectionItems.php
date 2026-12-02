@@ -121,22 +121,27 @@ class CollectionItems
         $sections = $document->sections()->with(['units' => fn ($query) => $query->active()->with('reviewState')])->get();
         $passages = Passage::active()->whereIn('section_id', $sections->pluck('id'))->with('reviewState')->get()->keyBy('section_id');
 
+        $sections = $sections->filter(fn (Section $section) => $section->units->isNotEmpty());
+        $untitled = $sections->count() > 1 ? 'Untitled section' : 'All items';
+
         return [
             'type' => 'document',
             'id' => $document->id,
             'position' => $this->position($document),
             'label' => $document->title,
-            'detail' => 'Custom text',
+            'detail' => $document->kind(),
+            'can_edit' => $document->built_in_text === null,
             'query' => null,
             'sections' => array_values($sections
-                ->filter(fn (Section $section) => $section->units->isNotEmpty())
-                ->map(function (Section $section) use ($passages, $today) {
+                ->map(function (Section $section) use ($passages, $today, $untitled) {
                     $passage = $passages->get($section->id);
-                    $state = $passage !== null ? $passage->reviewState : $section->units->first()?->reviewState;
+                    $state = $passage !== null
+                        ? $passage->reviewState
+                        : $section->units->map(fn (Unit $unit) => $unit->reviewState)->filter()->sortBy('due_on')->first();
 
                     return [
                         'id' => $section->id,
-                        'label' => $section->title ?? 'All items',
+                        'label' => $section->title ?? $untitled,
                         'item_count' => $section->units->count(),
                         'query' => $passage !== null
                             ? ['passage' => $passage->id]

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BuiltInTextController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\LibraryController;
@@ -11,6 +12,8 @@ Route::middleware('auth')->group(function () {
     Route::post('library', [LibraryController::class, 'store'])->name('library.store');
     Route::get('library/browse', [LibraryController::class, 'browse'])->name('library.browse');
     Route::post('library/browse', [LibraryController::class, 'addRanges'])->name('library.add-ranges');
+    Route::get('library/texts', [BuiltInTextController::class, 'index'])->name('built-in-texts.index');
+    Route::post('library/texts', [BuiltInTextController::class, 'store'])->name('built-in-texts.store');
     Route::get('library/documents/create', [DocumentController::class, 'create'])->name('documents.create');
     Route::post('library/documents/split', [DocumentController::class, 'split'])->name('documents.split');
     Route::post('library/documents', [DocumentController::class, 'store'])->name('documents.store');

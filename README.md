@@ -18,7 +18,7 @@ php artisan db:seed --class=TranslationSeeder
 composer dev
 ```
 
-The seeder adds the King James Version. Recording needs HTTPS or `localhost`.
+The seeder adds the King James Version. The Westminster Shorter Catechism and the creeds need no seeding. Recording needs HTTPS or `localhost`.
 
 ## Services
 
@@ -46,19 +46,16 @@ To add or reset only the demo account, and keep everything else:
 php artisan db:seed --class=DemoSeeder
 ```
 
-Log in as `demo@tefillin.test` with the password `password`. The account has six months of history, and the seeder prints a link to example results. It tells the same story each time, and never uses a real transcription or meaning service. Before each demo, run the second command again, as it resets only that account. If you made your own `demo@tefillin.test` account, it stops rather than replace it. It won't run in production, because the password is public.
+Log in as `demo@tefillin.test` with the password `password`. The account has three months of history, and the seeder prints a link to example results. It tells the same story each time, and never uses a real transcription or meaning service. Before each demo, run the second command again, as it resets only that account. If you made your own `demo@tefillin.test` account, it stops rather than replace it. It won't run in production, because the password is public.
 
 A good order to show things:
 
-1. **Today:** five items are due. Reciting all of Psalm 23 also reviews its three due verses.
-2. **Recite Philippians 4:4.** Pause after the first "Rejoice": it's also the last word, but the recitation keeps going. Finish the verse and it ends by itself.
-3. **Recite John 3:16** and say "eternal" for "everlasting". It's marked on the results, and it's the top trouble word in that verse's history.
-4. **Catechism:** answer three questions, one card at a time. Read one aloud first, as it doesn't count against you. Press "I don't know" on another: only that card is missed.
-5. **Example results:** open the link the seeder prints to see every kind of mistake. It works even if the microphone or connection fails.
-6. **Progress:** a 16-day streak. Psalm 121's history goes from 17% to 100%.
-7. **Meaning mode:** in the "In my own words" collection, Philippians 4:6–7 passed as a paraphrase. Isaiah 40:31 failed because a "not" was dropped.
+1. **Today:** all of Psalm 1 is due, and three catechism questions are due as one review.
+2. **Catechism:** answer the three questions, one card at a time. Read one aloud first, as it doesn't count against you. Press "I don't know" on another: only that card is missed.
+3. **Example results:** open the link the seeder prints to see the Apostles' Creed with wrong, missed, added, and hinted words. It works even if the microphone or connection fails.
+4. **Progress:** there's history from the last three months. Psalm 1 goes from a partial recitation to 100%, after "scoffers" was wrong again and again. Galatians 1 is still being learned, and gets a little better each time.
 
-The library also has Psalm 1 and Galatians 1 in the ESV, as custom texts that haven't been recited yet.
+Psalm 1 and Galatians 1 are in the ESV, as custom texts. The KJV isn't in the demo account's own texts, but it can still be browsed and added.
 
 Reciting live uses whichever transcription service is set up. With none, type what you'd say.
 

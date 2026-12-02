@@ -20,6 +20,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn, errorProps } from '@/lib/utils';
+import { index as builtInTexts } from '@/routes/built-in-texts';
 import { show as showCollection } from '@/routes/collections';
 import {
     create as createDocument,
@@ -43,7 +44,7 @@ type TranslationTree = {
     books: { label: string; chapters: Chapter[] }[];
 };
 
-type CustomText = { id: number; title: string; items: number };
+type Text = { id: number; title: string; built_in: boolean; items: number };
 
 type CollectionSummary = {
     id: number;
@@ -76,7 +77,7 @@ export default function Library({
     tree: TranslationTree[];
     collections: CollectionSummary[];
     archived: ArchivedItem[];
-    documents: CustomText[];
+    documents: Text[];
 }) {
     const isEmpty =
         tree.length === 0 && documents.length === 0 && collections.length === 0;
@@ -105,6 +106,11 @@ export default function Library({
                                 onClick={() => toggle('scripture')}
                             >
                                 Add scripture
+                            </Button>
+                            <Button asChild variant="outline">
+                                <Link href={builtInTexts()}>
+                                    Add catechism or creed
+                                </Link>
                             </Button>
                             <Button asChild variant="outline">
                                 <Link href={createDocument()}>
@@ -240,7 +246,8 @@ export default function Library({
                         </p>
                         <p className="mt-2 text-muted-foreground">
                             Add your first verse above. Psalm 23 or John 3:16
-                            are good places to start.
+                            are good places to start. You can also add a
+                            catechism or creed.
                         </p>
                     </div>
                 ) : (
@@ -286,31 +293,16 @@ export default function Library({
                             />
                         ))}
 
-                        {documents.length > 0 && (
-                            <DividerCard tab="Custom" className="p-0">
-                                <h2 className="sr-only">Custom texts</h2>
-                                <ul className="divide-y">
-                                    {documents.map((document) => (
-                                        <li key={document.id}>
-                                            <Link
-                                                href={showDocument(document.id)}
-                                                className="flex items-baseline justify-between gap-3 px-4 py-3 hover:bg-accent"
-                                            >
-                                                <span className="min-w-0 font-semibold">
-                                                    {document.title}
-                                                </span>
-                                                <span className="text-sm whitespace-nowrap text-muted-foreground">
-                                                    {document.items}{' '}
-                                                    {document.items === 1
-                                                        ? 'item'
-                                                        : 'items'}
-                                                </span>
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </DividerCard>
-                        )}
+                        <TextsSection
+                            tab="Catechisms and creeds"
+                            title="Catechisms and creeds"
+                            texts={documents.filter((text) => text.built_in)}
+                        />
+                        <TextsSection
+                            tab="Custom"
+                            title="Custom texts"
+                            texts={documents.filter((text) => !text.built_in)}
+                        />
                     </div>
                 )}
 
@@ -396,6 +388,44 @@ function ArchivedRow({ item }: { item: ArchivedItem }) {
                 onOpenChange={setConfirming}
             />
         </li>
+    );
+}
+
+function TextsSection({
+    tab,
+    title,
+    texts,
+}: {
+    tab: string;
+    title: string;
+    texts: Text[];
+}) {
+    if (texts.length === 0) {
+        return null;
+    }
+
+    return (
+        <DividerCard tab={tab} className="p-0">
+            <h2 className="sr-only">{title}</h2>
+            <ul className="divide-y">
+                {texts.map((text) => (
+                    <li key={text.id}>
+                        <Link
+                            href={showDocument(text.id)}
+                            className="flex items-baseline justify-between gap-3 px-4 py-3 hover:bg-accent"
+                        >
+                            <span className="min-w-0 font-semibold">
+                                {text.title}
+                            </span>
+                            <span className="text-sm whitespace-nowrap text-muted-foreground">
+                                {text.items}{' '}
+                                {text.items === 1 ? 'item' : 'items'}
+                            </span>
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </DividerCard>
     );
 }
 

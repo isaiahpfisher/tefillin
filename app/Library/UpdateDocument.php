@@ -77,7 +77,9 @@ class UpdateDocument
             foreach ($existing->whereNotIn('id', $keptSections) as $section) {
                 $this->syncPassage($document, $section);
 
-                if (! $section->units()->exists()) {
+                // Deleting a section would take its archived items and passage,
+                // and their history, with it. Empty sections aren't shown.
+                if (! $section->units()->exists() && ! Passage::where('section_id', $section->id)->exists()) {
                     $section->delete();
                 }
             }

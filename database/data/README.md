@@ -14,6 +14,7 @@ Text from the ESV API is never stored here or in the library, and ESV text is ne
 
 Psalm 1 and Galatians 1 from the ESV, which `DemoSeeder` adds as custom texts.
 **This text isn't public domain.** It's © Crossway, and its copyright notice is
-in the file. Keep the notice with the text, and keep "ESV" in the titles so the
-app shows the notice. It's separate from the app's own ESV option, which never
-stores text (spec §4.3). Don't import it into the `verses` table.
+in the file. Keep the notice with the text. The titles don't say "ESV", so the
+app doesn't detect these as ESV text (`is_esv` is false). It's separate from the
+app's own ESV option, which never stores text (spec §4.3). Don't import it into
+the `verses` table.

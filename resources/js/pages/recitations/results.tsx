@@ -1,5 +1,4 @@
 import { Head, Link } from '@inertiajs/react';
-import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
 import type { Grade } from '@/components/grade-badge';
 import { IndexCard } from '@/components/index-card';
@@ -63,7 +62,6 @@ const verdictsOnMeaning: Record<Grade, string> = {
 };
 
 export default function Results({
-    is_esv,
     translation,
     passage,
     units,
@@ -164,8 +162,6 @@ export default function Results({
                 ))}
 
                 {actions}
-
-                {is_esv && <EsvNotice />}
             </div>
         </>
     );

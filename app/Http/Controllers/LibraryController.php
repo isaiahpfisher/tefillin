@@ -64,6 +64,7 @@ class LibraryController extends Controller
                 ->map(fn (Document $document) => [
                     'id' => $document->id,
                     'title' => $document->title,
+                    'built_in' => $document->built_in_text !== null,
                     'items' => $document->getAttribute('items'),
                 ]),
         ]);

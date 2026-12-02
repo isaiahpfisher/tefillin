@@ -6,6 +6,7 @@ use App\Http\Requests\Library\StoreDocumentRequest;
 use App\Http\Requests\Library\UpdateDocumentRequest;
 use App\Library\CreateDocument;
 use App\Library\TextSplitter;
+use App\Library\UnitText;
 use App\Library\UpdateDocument;
 use App\Models\Document;
 use App\Models\Passage;
@@ -55,12 +56,12 @@ class DocumentController extends Controller
         return to_route('documents.show', $document);
     }
 
-    public function show(Request $request, Document $document): Response
+    public function show(Request $request, Document $document, UnitText $text): Response
     {
         /** @var User $user */
         $user = $request->user();
 
-        $this->assertEditable($user, $document);
+        $this->assertVisible($user, $document);
 
         $today = $user->today();
         $sections = $document->sections()
@@ -71,12 +72,16 @@ class DocumentController extends Controller
             ->with('reviewState')
             ->get()
             ->keyBy('section_id');
+        $units = $sections->flatMap(fn (Section $section) => $section->units);
+        $texts = $text->forUnits($units);
 
         return Inertia::render('documents/show', [
             'id' => $document->id,
             'is_esv' => $document->isEsv(),
             'title' => $document->title,
-            'sections' => $sections->filter(fn (Section $section) => $section->units->isNotEmpty())->values()->map(function (Section $section) use ($passages, $today) {
+            'built_in' => $document->built_in_text !== null,
+            'has_more' => $units->count() < count($document->built_in_text?->items() ?? []),
+            'sections' => $sections->filter(fn (Section $section) => $section->units->isNotEmpty())->values()->map(function (Section $section) use ($passages, $texts, $today) {
                 /** @var Passage|null $passage */
                 $passage = $passages->get($section->id);
 
@@ -86,8 +91,9 @@ class DocumentController extends Controller
                     'passage' => $passage === null ? null : ['id' => $passage->id, ...$this->schedule($passage->reviewState, $today)],
                     'units' => $section->units->map(fn (Unit $unit) => [
                         'id' => $unit->id,
+                        'question_number' => $unit->built_in_text?->hasQuestions() ? $unit->item_number : null,
                         'prompt' => $unit->prompt,
-                        'text' => $unit->recitation_text,
+                        'text' => $texts[$unit->id],
                         ...$this->schedule($unit->reviewState, $today),
                     ]),
                 ];
@@ -137,9 +143,19 @@ class DocumentController extends Controller
         return to_route('documents.show', $document);
     }
 
-    private function assertEditable(User $user, Document $document): void
+    private function assertVisible(User $user, Document $document): void
     {
         abort_unless($document->user_id === $user->id && $document->archived_at === null, 404);
+    }
+
+    /**
+     * A built-in text is the same for everyone, so it can't be edited.
+     */
+    private function assertEditable(User $user, Document $document): void
+    {
+        $this->assertVisible($user, $document);
+
+        abort_if($document->built_in_text !== null, 404);
     }
 
     /**

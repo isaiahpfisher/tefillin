@@ -12,6 +12,7 @@ use App\Services\Esv\EsvRequestFailed;
  *
  * - Public-domain scripture from the `verses` table.
  * - ESV from the ESV API, held in memory only and never stored (§4.3).
+ * - Built-in catechisms and creeds from the files that come with the app.
  * - Custom units from their own recitation text.
  *
  * Scripture is fetched one chapter at a time, so a passage costs one query
@@ -44,7 +45,7 @@ class UnitText
 
         foreach ($units as $unit) {
             if (! $unit->isScripture()) {
-                $texts[$unit->id] = $unit->recitation_text ?? throw MissingUnitText::for($unit);
+                $texts[$unit->id] = $unit->builtInItem()['text'] ?? $unit->recitation_text ?? throw MissingUnitText::for($unit);
 
                 continue;
             }

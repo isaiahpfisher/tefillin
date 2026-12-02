@@ -1,7 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import { ArrowRight, Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { EsvNotice } from '@/components/esv-notice';
 import { IndexCard } from '@/components/index-card';
 import { strictnessLabels } from '@/components/meaning-note';
 import { LiveWords } from '@/components/recitation-words';
@@ -53,7 +52,6 @@ export default function Recite({
     cards,
     source,
     target,
-    is_esv,
     translation,
     strictness,
     usage,
@@ -473,8 +471,6 @@ export default function Recite({
                         />
                     </div>
                 )}
-
-                {is_esv && <EsvNotice />}
             </div>
         </>
     );

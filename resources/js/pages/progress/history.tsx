@@ -1,6 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
-import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
 import type { Grade } from '@/components/grade-badge';
 import {
@@ -57,7 +56,6 @@ export default function History({
     kind,
     label,
     translation,
-    is_esv,
     archived,
     next_due_on,
     recite: reciteQuery,
@@ -194,8 +192,6 @@ export default function History({
                         </ul>
                     )}
                 </section>
-
-                {is_esv && <EsvNotice />}
             </div>
         </>
     );

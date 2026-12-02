@@ -43,70 +43,78 @@ test('the demo tells its story on every page', function () {
     $today = demoPage(route('dashboard'))['items'];
 
     expect(array_column($today, 'title'))->toBe([
-        'Recite all of Psalm 23',
-        'Psalm 23:1–3',
-        'John 3:16',
-        'Philippians 4:4',
+        'Recite all of Psalm 1',
         'What is the chief end of man? + 2 more',
-    ])->and($today[0]['detail'])->toBe('6 verses · KJV · also reviews 3 due verses');
+    ]);
 
     $progress = demoPage(route('progress.index'));
 
-    expect($progress['streak'])->toBe(16)
-        ->and($progress['memorized'])->toBeGreaterThan(10)->toBeLessThan($progress['total_units'])
-        ->and(collect($progress['week'])->where('count', '>', 0)->count())->toBeGreaterThanOrEqual(6)
-        ->and(collect($progress['calendar'])->where('count', '>', 0)->count())->toBeGreaterThan(80)
-        ->and(Attempt::pluck('grade')->unique()->count())->toBe(4);
-
-    $john = demoUser()->units()->where(['book' => 43, 'chapter' => 3, 'verse' => 16])->sole();
-
-    expect(demoPage(route('history.unit', $john))['trouble_words'][0])
-        ->toMatchArray(['word' => 'everlasting', 'said' => 'eternal', 'attempts' => 5]);
-
-    // A little better every day.
-    $psalm121 = demoUser()->passages()->where(['book' => 19, 'chapter' => 121])->sole();
-    $scores = $psalm121->attempts()->orderBy('id')->pluck('accuracy');
-
-    expect($scores)->toHaveCount(15)
-        ->and($scores->all())->toBe($scores->sort()->values()->all())
-        ->and($scores->last())->toBe(100.0);
-
-    // No word can be missed in more recitations than there were.
-    expect(collect(demoPage(route('history.passage', $psalm121))['trouble_words'])->max('attempts'))->toBeLessThanOrEqual(15)
-        ->and(collect($progress['recent'])->pluck('label')->unique()->count())->toBeGreaterThanOrEqual(6);
+    expect($progress['streak'])->toBe(1)
+        ->and(demoUser()->units()->whereNotNull('translation_id')->exists())->toBeFalse()
+        ->and(demoUser()->passages()->whereNotNull('translation_id')->exists())->toBeFalse();
 
     $library = demoPage(route('library.index'));
 
-    expect($library['collections'])->toHaveCount(3)
+    expect($library['collections'])->toHaveCount(1)
         ->and(array_column($library['documents'], 'items', 'title'))->toBe([
-            'Galatians 1 (ESV)' => 24,
-            'Psalm 1 (ESV)' => 6,
+            'Galatians 1' => 24,
+            'Psalm 1' => 6,
             'The Apostles’ Creed' => 3,
             'Westminster Shorter Catechism' => 6,
         ])
-        ->and($library['archived'])->toHaveCount(1);
+        ->and($library['archived'])->toBe([]);
 });
 
-test('the ESV texts are recited straight through and show the notice, with ESV off', function () {
+test('the ESV texts are recited straight through, with ESV off', function () {
     config(['services.esv.enabled' => false]);
     $this->seed(DemoSeeder::class);
 
     foreach (['Psalm 1' => 6, 'Galatians 1' => 24] as $chapter => $verses) {
-        $document = demoUser()->documents()->where('title', "{$chapter} (ESV)")->sole();
+        $document = demoUser()->documents()->where('title', $chapter)->sole();
         $passage = Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
 
         expect($document->units()->pluck('prompt')->all())->toBe(array_map(fn (int $verse) => "{$chapter}:{$verse}", range(1, $verses)))
             ->and($passage->units()->count())->toBe($verses)
-            ->and($passage->reviewState()->exists())->toBeFalse()
-            ->and(demoPage(route('documents.show', $document))['is_esv'])->toBeTrue();
+            ->and($passage->reviewState()->exists())->toBeTrue();
 
         $recite = demoPage(route('recitations.create', ['passage' => $passage->id]));
 
-        expect($recite['cards'])->toBe([])->and($recite['is_esv'])->toBeTrue();
+        expect($recite['cards'])->toBe([]);
     }
 });
 
-test('the example results show every kind of mark, and Meaning mode passes and refuses', function () {
+test('Psalm 1 is memorized and Galatians 1 is improving', function (string $title, int $attempts, string $word, string $said, int $times) {
+    $this->seed(DemoSeeder::class);
+
+    $document = demoUser()->documents()->where('title', $title)->sole();
+    $passage = Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
+    $scores = $passage->attempts()->orderBy('id')->pluck('accuracy');
+
+    expect($scores)->toHaveCount($attempts)
+        ->and($scores->all())->toBe($scores->sort()->values()->all())
+        ->and($scores->first())->toBeLessThan(60)
+        ->and($scores->last())->toBeGreaterThan(95);
+
+    if ($title === 'Psalm 1') {
+        expect($scores->last())->toBe(100.0);
+    } else {
+        expect($scores->last())->toBeLessThan(100);
+    }
+
+    // Every verse has its own history too.
+    foreach ($document->units()->get() as $unit) {
+        expect($unit->attempts()->exists())->toBeTrue()
+            ->and($unit->reviewState?->due_on)->toBeGreaterThan(demoUser()->today()->date);
+    }
+
+    expect(collect(demoPage(route('history.passage', $passage))['trouble_words'])->firstWhere('word', $word))
+        ->toMatchArray(['said' => $said, 'attempts' => $times]);
+})->with([
+    'Psalm 1' => ['Psalm 1', 7, 'scoffers', 'mockers;', 5],
+    'Galatians 1' => ['Galatians 1', 9, 'accursed', 'cursed.', 8],
+]);
+
+test('the example results show every kind of mark', function () {
     $this->seed(DemoSeeder::class);
 
     $results = demoPage(route('recitations.show', RecitationSession::sole()));
@@ -115,13 +123,7 @@ test('the example results show every kind of mark, and Meaning mode passes and r
     expect($words->where('counts', true)->pluck('status')->unique()->sort()->values()->all())
         ->toBe(['hinted', 'inserted', 'missing', 'substituted'])
         ->and($words->where('forgiveness', 'function_word'))->not->toBeEmpty()
-        ->and(array_column($results['units'], 'skipped'))->toBe([false, false, true, false, false])
-        ->and(array_column($results['units'], 'grade'))->toBe(['easy', 'again', 'again', 'easy', 'again'])
-        ->and($results['next']['title'])->toBe('Recite all of Psalm 23');
-
-    $outcomes = Attempt::whereNotNull('meaning')->get()->map(fn (Attempt $attempt) => $attempt->meaning['outcome'])->unique();
-
-    expect($outcomes)->toContain('passed', 'overturned');
+        ->and($results['next']['title'])->toBe('Recite all of Psalm 1');
 });
 
 test('nothing happens in the future, whatever the time of day', function (string $time) {
@@ -129,8 +131,8 @@ test('nothing happens in the future, whatever the time of day', function (string
     $this->seed(DemoSeeder::class);
 
     expect(Attempt::where('created_at', '>', now())->exists())->toBeFalse()
-        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(5)
-        ->and(demoPage(route('progress.index'))['streak'])->toBe(16);
+        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(2)
+        ->and(demoPage(route('progress.index'))['streak'])->toBe(1);
 })->with([
     'just after the day starts' => '2027-03-14 09:05:00',
     'after midnight' => '2027-01-01 07:30:00',
@@ -152,7 +154,7 @@ test('running it again resets only the demo account', function () {
     expect(demoUser()->id)->toBe($id)
         ->and(demoUser()->timezone)->toBe('America/New_York')
         ->and(Attempt::count())->toBe($attempts)
-        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(5)
+        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(2)
         ->and($other->units()->count())->toBe(1);
 });
 
@@ -160,7 +162,7 @@ test('seeding the database includes the demo', function () {
     $this->seed();
 
     expect(demoUser()->email)->toBe('demo@tefillin.test')
-        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(5);
+        ->and(demoPage(route('dashboard'))['items'])->toHaveCount(2);
 });
 
 test('it never replaces an account it did not make', function () {

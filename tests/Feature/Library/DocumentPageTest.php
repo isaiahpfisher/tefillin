@@ -345,6 +345,65 @@ test('a removed section with history leaves no empty heading', function () {
     $this->get(route('documents.edit', $document))->assertInertia(fn (Assert $page) => $page->has('sections', 1));
 });
 
+test('starting a section partway through keeps every item\'s history', function () {
+    $document = savedText();
+    $first = Unit::where('prompt', 'Q1')->sole();
+    $second = Unit::where('prompt', 'Q2')->sole();
+    schedule($first);
+    schedule($second);
+
+    $form = editForm($document);
+    $moved = array_pop($form['sections'][0]['units']);
+    array_splice($form['sections'], 1, 0, [['id' => null, 'title' => 'New part', 'units' => [$moved]]]);
+
+    saveEdit($document, $form)->assertSessionHasNoErrors();
+
+    expect($document->sections()->pluck('title')->all())->toBe(['Part One', 'New part', 'Part Two'])
+        ->and($second->fresh()->section->title)->toBe('New part')
+        ->and($second->fresh()->archived_at)->toBeNull()
+        ->and($second->fresh()->reviewState->due_on)->toBe('2026-01-11')
+        ->and($second->attempts()->count())->toBe(1)
+        ->and($first->fresh()->reviewState->due_on)->toBe('2026-01-11');
+});
+
+test('combining sections keeps the history of the items and of the section recited as a whole', function () {
+    storeDocument([
+        ['title' => 'Part One', 'units' => [textUnit('First', 'Q1')]],
+        ['title' => 'Part Two', 'units' => [textUnit('Second', 'Q2'), textUnit('Third', 'Q3')]],
+    ]);
+    $document = Document::sole();
+    $unit = Unit::where('prompt', 'Q2')->sole();
+    schedule($unit);
+    $passage = Passage::sole();
+    $passage->attempts()->create([
+        'user_id' => $this->user->id,
+        'strictness' => Strictness::Standard,
+        'threshold' => 95,
+        'accuracy' => 100.0,
+        'grade' => Grade::Easy,
+        'errors' => 0,
+        'target_words' => 2,
+        'word_diffs' => [],
+        'practiced_on' => '2026-01-01',
+    ]);
+
+    $form = editForm($document);
+    array_push($form['sections'][0]['units'], ...$form['sections'][1]['units']);
+    unset($form['sections'][1]);
+
+    saveEdit($document, $form)->assertSessionHasNoErrors();
+
+    expect($unit->fresh()->section->title)->toBe('Part One')
+        ->and($unit->fresh()->reviewState->due_on)->toBe('2026-01-11')
+        ->and($unit->attempts()->count())->toBe(1)
+        ->and($passage->fresh()?->archived_at)->not->toBeNull()
+        ->and($passage->attempts()->count())->toBe(1)
+        ->and(Passage::active()->sole()->units->pluck('prompt')->all())->toBe(['Q1', 'Q2', 'Q3']);
+
+    $this->get(route('documents.show', $document))->assertInertia(fn (Assert $page) => $page->has('sections', 1));
+    $this->get(route('documents.edit', $document))->assertInertia(fn (Assert $page) => $page->has('sections', 1));
+});
+
 test('items from another text can not be taken over', function () {
     $document = savedText();
     $other = Document::factory()->for($this->user)->create();

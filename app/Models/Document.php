@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Library\BuiltInText;
 use App\Models\Concerns\InCollections;
 use Database\Factories\DocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,21 +15,31 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Carbon;
 
 /**
- * A custom text such as a catechism or creed (§4.5). A document without
- * named sections has a single untitled section.
+ * A catechism, creed, or other text (§4.5), either built in or the user's own.
+ * A document without named sections has a single untitled section. A built-in
+ * one has only the sections the user added.
  *
  * @property int $id
  * @property int $user_id
+ * @property BuiltInText|null $built_in_text
  * @property string $title
  * @property Carbon|null $archived_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'title'])]
+#[Fillable(['user_id', 'built_in_text', 'title'])]
 class Document extends Model
 {
     /** @use HasFactory<DocumentFactory> */
     use HasFactory, InCollections;
+
+    /**
+     * What to call this kind of text on screen.
+     */
+    public function kind(): string
+    {
+        return $this->built_in_text?->kind() ?? 'Custom text';
+    }
 
     /**
      * Whether the user has said this is ESV text, by putting "ESV" in the
@@ -81,6 +92,7 @@ class Document extends Model
     protected function casts(): array
     {
         return [
+            'built_in_text' => BuiltInText::class,
             'archived_at' => 'datetime',
         ];
     }

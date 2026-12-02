@@ -121,6 +121,8 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 - [x] 8.13 What the user said is always shown in full, live and in results and history
 - [x] 8.14 Meaning mode accepts other names that clearly mean the same, such as "God" for "the LORD"
 - [x] 8.15 Landing page matches the app: current marks, real KJV samples, and what Meaning mode does
+- [x] 8.16 Custom text sections can be added, started at any item, and combined in the editor. Collections link to it, and combining keeps all history
+- [x] 8.17 Westminster Shorter Catechism and four creeds built in, like the KJV (§4.5)
 
 ## Later
 

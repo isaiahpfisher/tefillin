@@ -1,7 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { DueLabel } from '@/components/due-label';
-import { EsvNotice } from '@/components/esv-notice';
 import { ItemActions } from '@/components/item-actions';
 import { Button } from '@/components/ui/button';
 import {
@@ -171,8 +170,6 @@ export default function Chapter({
                         ))}
                     </ol>
                 </section>
-
-                {translation.is_esv && <EsvNotice />}
             </div>
         </>
     );

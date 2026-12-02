@@ -2,15 +2,22 @@ import type { RequestPayload, VisitOptions } from '@inertiajs/core';
 import {
     ArrowDown,
     ArrowUp,
+    FoldVertical,
     Merge,
     Plus,
     Scissors,
+    SeparatorHorizontal,
     Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { EsvNotice } from '@/components/esv-notice';
 import InputError from '@/components/input-error';
+import {
+    canMoveItem,
+    combineWithAbove,
+    moveItem,
+    startSection,
+} from '@/lib/sections';
 import { errorProps } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -36,6 +43,11 @@ export type DraftSection = {
     title: string;
     units: DraftUnit[];
 };
+
+const ADD_SECTION_ID = 'add-section';
+const sectionTitleId = (key: number) => `section-title-${key}`;
+const moveButtonId = (key: number, by: number) =>
+    `move-${by < 0 ? 'up' : 'down'}-${key}`;
 
 let lastKey = 0;
 const nextKey = () => ++lastKey;
@@ -122,9 +134,16 @@ export function DocumentEditor({
 
     // For undoing a delete after other edits.
     const latest = useRef(sections);
+    // The id of what to focus once a change to the sections is on screen.
+    const focusNext = useRef<string | null>(null);
 
     useEffect(() => {
         latest.current = sections;
+
+        if (focusNext.current !== null) {
+            document.getElementById(focusNext.current)?.focus();
+            focusNext.current = null;
+        }
     }, [sections]);
 
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -143,13 +162,56 @@ export function DocumentEditor({
         setErrors({});
     };
 
-    const move = (section: DraftSection, from: number, to: number) => {
-        const units = [...section.units];
-        const [unit] = units.splice(from, 1);
-
-        units.splice(to, 0, unit);
-        updateUnits(section.key, units);
+    const regroup = (changed: DraftSection[], focus: string) => {
+        focusNext.current = focus;
+        onSectionsChange(changed);
+        setErrors({});
     };
+
+    const move = (s: number, u: number, by: 1 | -1) => {
+        const changed = moveItem(sections, s, u, by);
+        const { key } = sections[s].units[u];
+
+        // Moving to another section redraws the item. Keep focus on the arrow
+        // that was pressed, or on the other one at the end of the text.
+        const to = changed.findIndex((section) =>
+            section.units.some((unit) => unit.key === key),
+        );
+        const index = changed[to].units.findIndex((unit) => unit.key === key);
+        const arrow = canMoveItem(changed, to, index, by) ? by : -by;
+
+        regroup(changed, moveButtonId(key, arrow));
+    };
+
+    const beginSection = (s: number, u: number) => {
+        const added = draftSection({ title: null, units: [] });
+
+        regroup(
+            startSection(sections, s, u, (units: DraftUnit[]) => ({
+                ...added,
+                units,
+            })),
+            sectionTitleId(added.key),
+        );
+    };
+
+    const addSection = () => {
+        const added = draftSection({
+            title: null,
+            units: [{ recitation_text: '' }],
+        });
+
+        regroup([...sections, added], sectionTitleId(added.key));
+    };
+
+    const combine = (s: number) =>
+        regroup(
+            combineWithAbove(sections, s),
+            // With one section left, its title may not be shown.
+            sections.length > 2 || sections[s - 1].title
+                ? sectionTitleId(sections[s - 1].key)
+                : ADD_SECTION_ID,
+        );
 
     const remove = (section: DraftSection, sectionIndex: number, u: number) => {
         const unit = section.units[u];
@@ -182,7 +244,8 @@ export function DocumentEditor({
                                         }
                                       : other,
                               )
-                            : // It was the section's last item.
+                            : // It was the section's last item, or the section
+                              // has since been combined with another.
                               current.toSpliced(sectionIndex, 0, {
                                   ...section,
                                   units: [unit],
@@ -257,11 +320,19 @@ export function DocumentEditor({
                     placeholder="Westminster Shorter Catechism"
                 />
                 <InputError id="title-error" message={errors.title} />
-                <p className="text-sm text-muted-foreground">
-                    If it’s ESV text, put “ESV” in the title to show its
-                    copyright notice.
-                </p>
             </div>
+
+            {sections.length > 0 && (
+                <div className="max-w-prose space-y-1 text-sm text-muted-foreground">
+                    <h2 className="font-semibold text-foreground">Sections</h2>
+                    <p>
+                        Group items into sections, such as “Questions 1–10,” to
+                        recite each group together. Press “Start section here”
+                        on the first item of a new section. To move an item to
+                        the section above or below, use its arrows.
+                    </p>
+                </div>
+            )}
 
             {sections.length === 0 && (
                 <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
@@ -272,26 +343,52 @@ export function DocumentEditor({
             {sections.map((section, s) => (
                 <section key={section.key} className="space-y-3">
                     {(sections.length > 1 || section.title) && (
-                        <Input
-                            aria-label="Section title"
-                            value={section.title}
-                            onChange={(event) =>
-                                onSectionsChange(
-                                    sections.map((other) =>
-                                        other.key === section.key
-                                            ? {
-                                                  ...other,
-                                                  title: event.target.value,
-                                              }
-                                            : other,
-                                    ),
-                                )
-                            }
-                            placeholder="Section title"
-                            className="font-semibold"
-                        />
+                        <div className="grid gap-2 border-t pt-6">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Label htmlFor={sectionTitleId(section.key)}>
+                                    Section {s + 1} title
+                                </Label>
+                                {s > 0 && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        aria-label={`Combine section ${s + 1} with the section above`}
+                                        onClick={() => combine(s)}
+                                    >
+                                        <FoldVertical />
+                                        Combine with section above
+                                    </Button>
+                                )}
+                            </div>
+                            <Input
+                                id={sectionTitleId(section.key)}
+                                {...errorProps(
+                                    sectionTitleId(section.key),
+                                    errors[`sections.${s}.title`],
+                                )}
+                                value={section.title}
+                                onChange={(event) =>
+                                    onSectionsChange(
+                                        sections.map((other) =>
+                                            other.key === section.key
+                                                ? {
+                                                      ...other,
+                                                      title: event.target.value,
+                                                  }
+                                                : other,
+                                        ),
+                                    )
+                                }
+                                placeholder="Questions 1–10"
+                                className="font-semibold"
+                            />
+                            <InputError
+                                id={`${sectionTitleId(section.key)}-error`}
+                                message={errors[`sections.${s}.title`]}
+                            />
+                        </div>
                     )}
-                    <InputError message={errors[`sections.${s}.title`]} />
 
                     {section.units.map((unit, u) => (
                         <UnitEditor
@@ -306,8 +403,12 @@ export function DocumentEditor({
                             promptError={
                                 errors[`sections.${s}.units.${u}.prompt`]
                             }
-                            canMoveUp={u > 0}
-                            onMove={(by) => move(section, u, u + by)}
+                            canMoveUp={canMoveItem(sections, s, u, -1)}
+                            canMoveDown={canMoveItem(sections, s, u, 1)}
+                            onMove={(by) => move(s, u, by)}
+                            onStartSection={
+                                u > 0 ? () => beginSection(s, u) : undefined
+                            }
                             canMerge={u < section.units.length - 1}
                             onChange={(changed) =>
                                 updateUnits(
@@ -380,6 +481,19 @@ export function DocumentEditor({
                 </section>
             ))}
 
+            <div className="border-t pt-6">
+                <Button
+                    id={ADD_SECTION_ID}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addSection}
+                >
+                    <Plus />
+                    Add section
+                </Button>
+            </div>
+
             {[...new Set(otherErrors)].map((message) => (
                 <InputError key={message} message={message} />
             ))}
@@ -396,9 +510,6 @@ export function DocumentEditor({
                     {backLabel}
                 </Button>
             </div>
-
-            {/* Matches Document::isEsv(). */}
-            {/\bESV\b/i.test(title) && <EsvNotice />}
         </div>
     );
 }
@@ -409,10 +520,12 @@ function UnitEditor({
     error,
     promptError,
     canMoveUp,
+    canMoveDown,
     canMerge,
     onChange,
     onDelete,
     onMove,
+    onStartSection,
     onSplit,
     onMerge,
 }: {
@@ -421,10 +534,13 @@ function UnitEditor({
     error?: string;
     promptError?: string;
     canMoveUp: boolean;
+    canMoveDown: boolean;
     canMerge: boolean;
     onChange: (unit: DraftUnit) => void;
     onDelete: () => void;
     onMove: (by: 1 | -1) => void;
+    /** Left out for the first item, which already starts its section. */
+    onStartSection?: () => void;
     onSplit: (before: string, after: string) => void;
     onMerge: () => void;
 }) {
@@ -523,27 +639,42 @@ function UnitEditor({
                         Merge with next
                     </Button>
                 )}
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Move item ${number} up`}
-                    disabled={!canMoveUp}
-                    onClick={() => onMove(-1)}
-                >
-                    <ArrowUp />
-                </Button>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Move item ${number} down`}
-                    // There's a next item to merge with, or to move past.
-                    disabled={!canMerge}
-                    onClick={() => onMove(1)}
-                >
-                    <ArrowDown />
-                </Button>
+                {onStartSection && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Start section here, at item ${number}`}
+                        onClick={onStartSection}
+                    >
+                        <SeparatorHorizontal />
+                        Start section here
+                    </Button>
+                )}
+                <span className="flex gap-1">
+                    <Button
+                        id={moveButtonId(unit.key, -1)}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Move item ${number} up`}
+                        disabled={!canMoveUp}
+                        onClick={() => onMove(-1)}
+                    >
+                        <ArrowUp />
+                    </Button>
+                    <Button
+                        id={moveButtonId(unit.key, 1)}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Move item ${number} down`}
+                        disabled={!canMoveDown}
+                        onClick={() => onMove(1)}
+                    >
+                        <ArrowDown />
+                    </Button>
+                </span>
                 <Button
                     type="button"
                     variant="ghost"
