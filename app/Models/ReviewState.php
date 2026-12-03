@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 
 /**
- * The FSRS schedule of one unit or passage. It's created by the first
+ * The FSRS schedule of one verse or card. It's created by the first
  * recitation (§3.3), so an item with no review state hasn't been practiced.
  *
  * @property int $id

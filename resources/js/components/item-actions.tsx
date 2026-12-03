@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
 import { MoreHorizontal } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
-import LibraryItemController from '@/actions/App/Http/Controllers/LibraryItemController';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -18,22 +18,20 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-export type ItemType = 'unit' | 'passage' | 'document';
-
-const includes: Record<ItemType, string> = {
-    unit: '',
-    passage: ' and its verses',
-    document: ' and all of its items',
-};
-
+// A "…" menu with a few links, and removing the thing from the library.
 export function ItemActions({
-    type,
-    id,
     label,
+    removeUrl,
+    removeWhat,
+    children,
 }: {
-    type: ItemType;
-    id: number;
     label: string;
+    /** Where to send DELETE. */
+    removeUrl: string;
+    /** What goes with it, such as "its 6 verses". */
+    removeWhat?: string;
+    /** Menu items shown before Remove. */
+    children?: ReactNode;
 }) {
     const [confirming, setConfirming] = useState(false);
 
@@ -45,34 +43,24 @@ export function ItemActions({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`More actions for ${label}`}
+                        aria-label={`More for ${label}`}
                         className="size-8 text-muted-foreground"
                     >
                         <MoreHorizontal className="size-4" />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                        onSelect={() =>
-                            router.post(
-                                LibraryItemController.archive.url([type, id]),
-                                {},
-                                { preserveScroll: true },
-                            )
-                        }
-                    >
-                        Archive
-                    </DropdownMenuItem>
+                    {children}
                     <DropdownMenuItem onSelect={() => setConfirming(true)}>
-                        Delete…
+                        Remove from library…
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
 
-            <DeleteItemDialog
-                type={type}
-                id={id}
+            <RemoveDialog
                 label={label}
+                url={removeUrl}
+                what={removeWhat}
                 open={confirming}
                 onOpenChange={setConfirming}
             />
@@ -80,28 +68,27 @@ export function ItemActions({
     );
 }
 
-export function DeleteItemDialog({
-    type,
-    id,
+export function RemoveDialog({
     label,
+    url,
+    what,
     open,
     onOpenChange,
 }: {
-    type: ItemType;
-    id: number;
     label: string;
+    url: string;
+    what?: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
-                <DialogTitle>Delete {label}?</DialogTitle>
+                <DialogTitle>Remove {label}?</DialogTitle>
                 <DialogDescription>
-                    This permanently deletes {label}
-                    {includes[type]}, with its schedule and every past
-                    recitation. It can’t be undone. To keep the history, archive
-                    it instead.
+                    This removes {label}
+                    {what ? ` and ${what}` : ''} from your library, with the
+                    schedule and every past recitation. It can’t be undone.
                 </DialogDescription>
                 <DialogFooter className="gap-2">
                     <DialogClose asChild>
@@ -110,13 +97,10 @@ export function DeleteItemDialog({
                     <Button
                         variant="destructive"
                         onClick={() =>
-                            router.delete(
-                                LibraryItemController.destroy.url([type, id]),
-                                { preserveScroll: true },
-                            )
+                            router.delete(url, { preserveScroll: true })
                         }
                     >
-                        Delete
+                        Remove
                     </Button>
                 </DialogFooter>
             </DialogContent>

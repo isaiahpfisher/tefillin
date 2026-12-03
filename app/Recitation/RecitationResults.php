@@ -2,41 +2,64 @@
 
 namespace App\Recitation;
 
+use App\Enums\Grade;
+use App\Library\MissingUnitText;
+use App\Library\UnitText;
 use App\Models\Attempt;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Esv\EsvRequestFailed;
 
 /**
  * The results screen (§6.5). The recitation is over, so unlike everything
- * else in this namespace it includes the target text.
+ * else in this namespace it includes the text.
  */
 class RecitationResults
 {
-    public function __construct(private UsageQuota $quota) {}
+    public function __construct(
+        private UsageQuota $quota,
+        private UnitText $text,
+    ) {}
 
     /**
      * @return array<string, mixed>
      */
     public function for(RecitationSession $session, User $user): array
     {
-        $attempts = Attempt::with('attemptable')->whereIn('id', $session->attempt_ids ?? [])->orderBy('id')->get();
-        $passageAttempt = $attempts->first(fn (Attempt $attempt) => $attempt->attemptable instanceof Passage);
-        $unitAttempts = $passageAttempt !== null
-            ? $passageAttempt->unitAttempts()->with('attemptable')->orderBy('id')->get()
-            : $attempts;
-        $outcome = $session->outcome ?? ['skipped' => [], 'out_of_order' => []];
+        $attempts = Attempt::with('attemptable.translation', 'attemptable.section.document')
+            ->whereIn('id', $session->attempt_ids ?? [])
+            ->orderBy('id')
+            ->get();
+        $units = $attempts->map(fn (Attempt $attempt) => $attempt->attemptable)->filter(fn ($unit) => $unit instanceof Unit);
+        $outcome = $session->outcome ?? ['skipped' => []];
+        $texts = $this->texts($attempts->all());
+
+        $words = 0;
+        $weighted = 0.0;
+
+        foreach ($attempts as $attempt) {
+            $count = max(1, str_word_count((string) ($texts[$attempt->id] ?? '')));
+            $words += $count;
+            $weighted += $attempt->accuracy * $count;
+        }
+
+        $score = $words === 0 ? 0 : round($weighted / $words, 1);
+        $first = $units->first();
 
         return [
             'id' => $session->id,
-            'is_esv' => $session->units()[0]->isEsv(),
-            'translation' => $session->units()[0]->translationCode(),
-            'passage' => $passageAttempt === null ? null : $this->attempt($passageAttempt),
-            'units' => $unitAttempts->values()->map(fn (Attempt $attempt, int $index) => [
-                ...$this->attempt($attempt),
+            'title' => RecitationPrompts::title(array_values($units->all())),
+            'is_esv' => $first?->isEsv() ?? false,
+            'translation' => $first?->translationCode(),
+            'source' => $first !== null && ! $first->isScripture() ? RecitationPrompts::source($first) : null,
+            'threshold' => $session->threshold,
+            'grading' => ['mode' => $session->grading_mode->value, 'label' => $session->grading_mode->label()],
+            'score' => $score,
+            'grade' => Grade::forScore($score, $session->threshold)->value,
+            'units' => $attempts->values()->map(fn (Attempt $attempt, int $index) => [
+                ...$this->attempt($attempt, $texts[$attempt->id] ?? null),
                 'skipped' => in_array($index, $outcome['skipped'], true),
-                'out_of_order' => in_array($index, $outcome['out_of_order'], true),
             ])->all(),
             // Cards left when the user stopped early. They aren't graded.
             'unanswered' => $outcome['unanswered'] ?? 0,
@@ -45,30 +68,66 @@ class RecitationResults
     }
 
     /**
+     * One verse or card's result, as the results screen and history show it.
+     *
      * @return array<string, mixed>
      */
-    private function attempt(Attempt $attempt): array
+    public function attempt(Attempt $attempt, ?string $text): array
     {
-        $item = $attempt->attemptable;
+        $unit = $attempt->attemptable;
 
         return [
-            'label' => match (true) {
-                $item instanceof Passage => $item->label(),
-                $item instanceof Unit => RecitationPrompts::forUnit($item),
-                default => null,
-            },
-            // A card's question, and where it's from.
-            'prompt' => $item instanceof Unit ? RecitationPrompts::question($item) : null,
-            'source' => $item instanceof Unit && ! $item->isScripture() ? RecitationPrompts::source($item) : null,
-            'accuracy' => round($attempt->accuracy, 1),
+            'attempt_id' => $attempt->id,
+            'unit_id' => $unit instanceof Unit ? $unit->id : null,
+            'label' => $unit instanceof Unit ? RecitationPrompts::forUnit($unit) : 'Removed',
+            // A card's question.
+            'prompt' => $unit instanceof Unit ? RecitationPrompts::question($unit) : null,
+            'text' => $text,
+            'said' => $attempt->transcript ?? '',
+            'score' => round($attempt->accuracy),
             'grade' => $attempt->grade->value,
-            'errors' => $attempt->errors,
-            'target_words' => $attempt->target_words,
-            'words' => $attempt->word_diffs,
-            'strictness' => $attempt->strictness->value,
             'threshold' => $attempt->threshold,
-            'meaning' => $attempt->meaning,
-            'next_due_on' => $item instanceof Passage || $item instanceof Unit ? $item->reviewState?->due_on : null,
+            'summary' => $attempt->summary,
+            'notes' => $attempt->notes ?? [],
+            'hinted' => $attempt->hinted ?? [],
+            'practiced_on' => $attempt->practiced_on,
+            'next_due_on' => $unit instanceof Unit ? $unit->reviewState?->due_on : null,
         ];
+    }
+
+    /**
+     * The text each attempt was graded against. ESV text isn't kept, so it's
+     * fetched again to show here (§4.3). If it can't be, the notes still show
+     * what differed.
+     *
+     * @param  array<int, Attempt>  $attempts
+     * @return array<int, string|null> By attempt id.
+     */
+    public function texts(array $attempts): array
+    {
+        $texts = [];
+        $esv = [];
+
+        foreach ($attempts as $attempt) {
+            $texts[$attempt->id] = $attempt->target_text;
+
+            if ($attempt->target_text === null && $attempt->attemptable instanceof Unit) {
+                $esv[$attempt->id] = $attempt->attemptable;
+            }
+        }
+
+        if ($esv !== []) {
+            try {
+                $fetched = $this->text->forUnits(array_values($esv));
+
+                foreach ($esv as $id => $unit) {
+                    $texts[$id] = $fetched[$unit->id] ?? null;
+                }
+            } catch (EsvRequestFailed|MissingUnitText) {
+                // Shown without the text.
+            }
+        }
+
+        return $texts;
     }
 }

@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-use App\Enums\Strictness;
-use App\Grading\GradingSettings;
+use App\Enums\GradingMode;
+use App\Enums\TextSource;
 use App\Support\PracticeDay;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -19,8 +19,8 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string $email
  * @property string $timezone
- * @property Strictness $strictness
- * @property int $threshold
+ * @property int $threshold The score needed to pass, 50–100 (§5.7).
+ * @property GradingMode $grading_mode Word for word or meaning (§5.10).
  * @property int|null $default_translation_id
  * @property bool $live_feedback
  * @property int $auto_end_seconds
@@ -31,12 +31,21 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'timezone', 'strictness', 'threshold', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'password'])]
+#[Fillable(['name', 'email', 'timezone', 'threshold', 'grading_mode', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    /**
+     * Until they choose, recitations are graded word for word.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'grading_mode' => 'verbatim',
+    ];
 
     /**
      * The user's current practice day (rolls over at 4:00 AM local time).
@@ -47,19 +56,13 @@ class User extends Authenticatable
     }
 
     /**
-     * Grading settings for items that aren't in any collection (§4.6).
-     */
-    public function gradingDefaults(): GradingSettings
-    {
-        return new GradingSettings($this->strictness, $this->threshold);
-    }
-
-    /**
-     * The translation offered first: the user's choice, or KJV until they make one.
+     * The translation offered first: the user's choice, or until they make
+     * one, ESV when it's on and KJV when it isn't.
      */
     public function defaultTranslation(): ?Translation
     {
         return Translation::available()->find($this->default_translation_id)
+            ?? Translation::available()->where('source', TextSource::Esv)->first()
             ?? Translation::available()->where('code', 'KJV')->first()
             ?? Translation::available()->orderBy('code')->first();
     }
@@ -73,27 +76,11 @@ class User extends Authenticatable
     }
 
     /**
-     * @return HasMany<Passage, $this>
-     */
-    public function passages(): HasMany
-    {
-        return $this->hasMany(Passage::class);
-    }
-
-    /**
      * @return HasMany<Document, $this>
      */
     public function documents(): HasMany
     {
         return $this->hasMany(Document::class);
-    }
-
-    /**
-     * @return HasMany<Collection, $this>
-     */
-    public function collections(): HasMany
-    {
-        return $this->hasMany(Collection::class);
     }
 
     /**
@@ -106,8 +93,8 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
-            'strictness' => Strictness::class,
             'threshold' => 'integer',
+            'grading_mode' => GradingMode::class,
             'live_feedback' => 'boolean',
             'auto_end_seconds' => 'integer',
             'stall_seconds' => 'integer',

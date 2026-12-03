@@ -5,7 +5,6 @@ namespace App\Recitation;
 use App\Bible\InvalidReference;
 use App\Bible\ReferenceParser;
 use App\Bible\VerseRange;
-use App\Models\Passage;
 use App\Models\Unit;
 
 /**
@@ -16,12 +15,8 @@ final class RecitationPrompts
     /**
      * @param  list<Unit>  $units
      */
-    public static function title(array $units, ?Passage $passage): string
+    public static function title(array $units): string
     {
-        if ($passage !== null) {
-            return $passage->label();
-        }
-
         if ($units === []) {
             return 'Recite from memory';
         }
@@ -44,11 +39,10 @@ final class RecitationPrompts
             return (new VerseRange($from->book, $from->chapter, $from->from, $to->from))->label();
         }
 
-        if ($first->prompt !== null) {
-            return "{$first->prompt} + ".(count($units) - 1).' more';
-        }
+        $place = $first->section->title ?? self::source($first);
+        $all = Unit::active()->where('section_id', $first->section_id)->count();
 
-        return self::place($first)."s {$first->position}–{$last->position}";
+        return count($units) === $all ? $place : "{$place}, ".count($units).' cards';
     }
 
     /**
@@ -120,7 +114,7 @@ final class RecitationPrompts
     }
 
     /**
-     * Where a custom unit is from, such as the name of its catechism.
+     * Where a card is from, such as the name of its catechism.
      */
     public static function source(Unit $unit): string
     {
@@ -129,6 +123,6 @@ final class RecitationPrompts
 
     private static function place(Unit $unit): string
     {
-        return ($unit->section->title ?? self::source($unit)).', part';
+        return ($unit->section->title ?? self::source($unit)).', card';
     }
 }

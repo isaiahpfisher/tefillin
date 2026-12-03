@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 const labels = {
     whisper: 'Fake transcription',
     esv: 'Fake ESV',
-    meaning: 'Fake meaning check',
+    claude: 'Fake grading',
 } as const;
 
 // Shown only when a service is running without an API key, so it's

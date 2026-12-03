@@ -1,9 +1,9 @@
 <?php
 
 use App\Enums\Grade;
-use App\Enums\Strictness;
+use App\Models\Attempt;
 use App\Models\Document;
-use App\Models\Passage;
+use App\Models\RecitationSession;
 use App\Models\ReviewState;
 use App\Models\Section;
 use App\Models\Unit;
@@ -53,7 +53,7 @@ test('saving creates the document, its sections, and its units in order', functi
     storeDocument([
         ['title' => 'Part One', 'units' => [textUnit('First', 'Q1'), textUnit('Second')]],
         ['title' => null, 'units' => [textUnit('Third')]],
-    ])->assertRedirect();
+    ])->assertInertiaFlash('toast.message', 'Added to your library.');
 
     $document = Document::sole();
     $sections = $document->sections;
@@ -65,21 +65,12 @@ test('saving creates the document, its sections, and its units in order', functi
         ->and($sections[0]->units->pluck('position')->all())->toBe([1, 2])
         ->and($sections[0]->units[0]->prompt)->toBe('Q1')
         ->and($sections[0]->units[0]->user_id)->toBe($this->user->id)
-        ->and($sections[0]->units[0]->translation_id)->toBeNull();
+        ->and($sections[0]->units[0]->translation_id)->toBeNull()
+        ->and(ReviewState::count())->toBe(0);
 });
 
-test('a section of two or more units becomes a passage, in order', function () {
-    storeDocument([
-        ['units' => [textUnit('First'), textUnit('Second')]],
-        ['units' => [textUnit('Alone')]],
-    ]);
-
-    $passage = Passage::sole();
-
-    expect($passage->user_id)->toBe($this->user->id)
-        ->and($passage->section_id)->toBe(Section::where('position', 1)->value('id'))
-        ->and($passage->units->pluck('recitation_text')->all())->toBe(['First', 'Second'])
-        ->and($passage->reviewState)->toBeNull();
+test('saving opens the new text', function () {
+    storeDocument([['units' => [textUnit()]]])->assertRedirect(route('documents.show', Document::sole()));
 });
 
 test('invalid input comes back as field errors and saves nothing', function (array $sections, string $title, string $error) {
@@ -94,19 +85,36 @@ test('invalid input comes back as field errors and saves nothing', function (arr
     'no words to grade' => [[['units' => [['recitation_text' => 'Good words'], ['recitation_text' => '— …']]]], 'Title', 'sections.0.units.1.recitation_text'],
 ]);
 
-test('the document page shows its text and schedule', function () {
-    storeDocument([['title' => 'Part One', 'units' => [textUnit('First', 'Q1'), textUnit('Second')]]]);
-
-    $document = Document::sole();
+test('the document page shows its text, numbered through, with schedule and last scores', function () {
+    $document = savedText();
+    $first = Unit::where('prompt', 'Q1')->sole();
+    schedule($first);
 
     $this->get(route('documents.show', $document))->assertInertia(fn (Assert $page) => $page
         ->component('documents/show')
+        ->where('id', $document->id)
         ->where('title', 'Catechism')
+        ->where('is_esv', false)
+        ->where('threshold', $this->user->threshold)
+        ->where('progress', ['items' => 3, 'new' => 2, 'learning' => 1, 'memorized' => 0, 'due' => 1])
+        ->has('sections', 2)
         ->where('sections.0.title', 'Part One')
-        ->where('sections.0.passage.due_on', null)
+        ->where('sections.0.progress.items', 2)
+        ->where('sections.0.units.0.id', $first->id)
+        ->where('sections.0.units.0.number', 1)
+        ->where('sections.0.units.1.number', 2)
+        ->where('sections.1.units.0.number', 3)
         ->where('sections.0.units.0.prompt', 'Q1')
-        ->where('sections.0.units.0.text', 'First')
-        ->where('sections.0.units.1.due_on', null));
+        ->where('sections.0.units.0.text', 'To glorify God')
+        ->where('sections.0.units.0.status', 'learning')
+        ->where('sections.0.units.0.due_on', '2026-01-11')
+        ->where('sections.0.units.0.is_due', true)
+        ->where('sections.0.units.0.last_score', 100)
+        ->where('sections.0.units.1.status', 'new')
+        ->where('sections.0.units.1.due_on', null)
+        ->where('sections.0.units.1.is_due', false)
+        ->where('sections.0.units.1.last_score', null)
+        ->where('sections.1.title', 'Part Two'));
 });
 
 test('another user cannot open a document', function () {
@@ -120,16 +128,24 @@ test('documents appear in the library for their owner only, with a count', funct
     Document::factory()->create();
 
     $this->get(route('library.index'))->assertInertia(fn (Assert $page) => $page
-        ->has('documents', 1)
-        ->where('documents.0.title', 'Catechism')
-        ->where('documents.0.items', 3));
+        ->has('texts', 1)
+        ->where('texts.0', [
+            'id' => Document::where('user_id', $this->user->id)->value('id'),
+            'title' => 'Catechism',
+            'sections' => 2,
+            'items' => 3,
+            'new' => 3,
+            'learning' => 0,
+            'memorized' => 0,
+            'due' => 0,
+        ]));
 });
 
-test('archived units are left out of the count and the page', function () {
+test('cards retired by an edit are left out of the count and the page', function () {
     storeDocument([['units' => [textUnit('First'), textUnit('Second')]]]);
     Unit::where('recitation_text', 'Second')->update(['archived_at' => now()]);
 
-    $this->get(route('library.index'))->assertInertia(fn (Assert $page) => $page->where('documents.0.items', 1));
+    $this->get(route('library.index'))->assertInertia(fn (Assert $page) => $page->where('texts.0.items', 1));
     $this->get(route('documents.show', Document::sole()))->assertInertia(fn (Assert $page) => $page->has('sections.0.units', 1));
 });
 
@@ -156,14 +172,14 @@ function schedule(Unit $unit): void
     ]));
     $unit->attempts()->create([
         'user_id' => $unit->user_id,
-        'strictness' => Strictness::Standard,
-        'threshold' => 95,
+        'threshold' => 85,
         'accuracy' => 100.0,
         'grade' => Grade::Easy,
-        'errors' => 0,
-        'target_words' => 3,
+        'transcript' => $unit->recitation_text,
         'target_text' => $unit->recitation_text,
-        'word_diffs' => [],
+        'summary' => 'Word for word.',
+        'notes' => [],
+        'hinted' => [],
         'practiced_on' => '2026-01-01',
     ]);
 }
@@ -196,20 +212,20 @@ test('the edit page shows what is saved and which items have a schedule', functi
         ->where('sections.0.title', 'Part One')
         ->where('sections.0.units.0.id', $unit->id)
         ->where('sections.0.units.0.recitation_text', 'To glorify God')
+        ->where('sections.0.units.0.number', 1)
         ->where('sections.0.units.0.scheduled', true)
+        ->where('sections.0.units.1.number', 2)
         ->where('sections.0.units.1.scheduled', false));
 });
 
-test('editing belongs to the owner, and an archived text can not be edited', function () {
-    $document = savedText();
-    $this->post(route('library-items.archive', ['document', $document->id]));
-
-    $this->get(route('documents.edit', $document))->assertNotFound();
-    saveEdit($document, ['title' => 'x', 'sections' => [['units' => [textUnit()]]]])->assertNotFound();
-
+test('a text belongs to its owner: others can not open, edit or delete it', function () {
     $other = Document::factory()->for(User::factory())->create();
 
     $this->get(route('documents.edit', $other))->assertNotFound();
+    saveEdit($other, ['title' => 'x', 'sections' => [['units' => [textUnit()]]]])->assertNotFound();
+    $this->delete(route('documents.destroy', $other))->assertNotFound();
+
+    expect($other->fresh())->not->toBeNull();
 });
 
 test('an edited item keeps its history and schedule, and past attempts keep their text', function () {
@@ -287,39 +303,8 @@ test('items can be reordered and added, and positions stay consecutive', functio
 
     $section = $document->sections()->first();
 
-    expect($section->units()->pluck('prompt')->all())->toBe(['Q2', 'Q new', 'Q1'])
-        ->and($section->units()->pluck('position')->all())->toBe([1, 2, 3])
-        ->and(Passage::where('section_id', $section->id)->sole()->units()->orderByPivot('position')->pluck('prompt')->all())->toBe(['Q2', 'Q new', 'Q1']);
-});
-
-test('a section with one item left stops being a passage, and returns when it grows', function () {
-    $document = savedText();
-    $section = $document->sections()->first();
-    $passage = Passage::where('section_id', $section->id)->sole();
-    $passage->attempts()->create([
-        'user_id' => $this->user->id,
-        'strictness' => Strictness::Standard,
-        'threshold' => 95,
-        'accuracy' => 100.0,
-        'grade' => Grade::Easy,
-        'errors' => 0,
-        'target_words' => 3,
-        'word_diffs' => [],
-        'practiced_on' => '2026-01-01',
-    ]);
-
-    $form = editForm($document);
-    array_pop($form['sections'][0]['units']);
-    saveEdit($document, $form)->assertSessionHasNoErrors();
-
-    expect($passage->fresh()->archived_at)->not->toBeNull();
-
-    $form = editForm($document);
-    $form['sections'][0]['units'][] = textUnit('Back again');
-    saveEdit($document, $form)->assertSessionHasNoErrors();
-
-    expect($passage->fresh()->archived_at)->toBeNull()
-        ->and($passage->units()->count())->toBe(2);
+    expect($section->units()->orderBy('position')->pluck('prompt')->all())->toBe(['Q2', 'Q new', 'Q1'])
+        ->and($section->units()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
 });
 
 test('removing a never-practiced section removes it, and a new section can be added', function () {
@@ -366,7 +351,7 @@ test('starting a section partway through keeps every item\'s history', function 
         ->and($first->fresh()->reviewState->due_on)->toBe('2026-01-11');
 });
 
-test('combining sections keeps the history of the items and of the section recited as a whole', function () {
+test('combining sections keeps the history of the items', function () {
     storeDocument([
         ['title' => 'Part One', 'units' => [textUnit('First', 'Q1')]],
         ['title' => 'Part Two', 'units' => [textUnit('Second', 'Q2'), textUnit('Third', 'Q3')]],
@@ -374,18 +359,6 @@ test('combining sections keeps the history of the items and of the section recit
     $document = Document::sole();
     $unit = Unit::where('prompt', 'Q2')->sole();
     schedule($unit);
-    $passage = Passage::sole();
-    $passage->attempts()->create([
-        'user_id' => $this->user->id,
-        'strictness' => Strictness::Standard,
-        'threshold' => 95,
-        'accuracy' => 100.0,
-        'grade' => Grade::Easy,
-        'errors' => 0,
-        'target_words' => 2,
-        'word_diffs' => [],
-        'practiced_on' => '2026-01-01',
-    ]);
 
     $form = editForm($document);
     array_push($form['sections'][0]['units'], ...$form['sections'][1]['units']);
@@ -396,9 +369,7 @@ test('combining sections keeps the history of the items and of the section recit
     expect($unit->fresh()->section->title)->toBe('Part One')
         ->and($unit->fresh()->reviewState->due_on)->toBe('2026-01-11')
         ->and($unit->attempts()->count())->toBe(1)
-        ->and($passage->fresh()?->archived_at)->not->toBeNull()
-        ->and($passage->attempts()->count())->toBe(1)
-        ->and(Passage::active()->sole()->units->pluck('prompt')->all())->toBe(['Q1', 'Q2', 'Q3']);
+        ->and($document->sections()->sole()->units()->orderBy('position')->pluck('prompt')->all())->toBe(['Q1', 'Q2', 'Q3']);
 
     $this->get(route('documents.show', $document))->assertInertia(fn (Assert $page) => $page->has('sections', 1));
     $this->get(route('documents.edit', $document))->assertInertia(fn (Assert $page) => $page->has('sections', 1));
@@ -437,19 +408,74 @@ test('edits follow the same rules as a new text', function () {
     expect($document->fresh()->title)->toBe('Catechism');
 });
 
-test('restoring a text leaves items retired by earlier edits retired', function () {
+test('deleting a text takes its cards, schedules, history and open recitations with it', function () {
     $document = savedText();
     $first = Unit::where('prompt', 'Q1')->sole();
     schedule($first);
+    schedule(Unit::where('prompt', 'Q2')->sole());
+    $session = RecitationSession::create(['user_id' => $this->user->id, 'unit_ids' => [$first->id], 'threshold' => 85, 'hinted' => []]);
+    $kept = Document::factory()->for($this->user)->create(['title' => 'Kept']);
 
+    // A card retired by an edit goes too.
     $form = editForm($document);
     array_shift($form['sections'][0]['units']);
     saveEdit($document, $form);
+    expect($first->fresh()->archived_at)->not->toBeNull();
 
-    $this->travel(5)->seconds();
-    $this->post(route('library-items.archive', ['document', $document->id]));
-    $this->post(route('library-items.restore', ['document', $document->id]));
+    $this->delete(route('documents.destroy', $document))
+        ->assertRedirect(route('library.index'))
+        ->assertInertiaFlash('toast.message', 'Catechism is out of your library.');
 
-    expect($first->fresh()->archived_at)->not->toBeNull()
-        ->and(Unit::where('prompt', 'Q2')->sole()->archived_at)->toBeNull();
+    expect(Document::pluck('id')->all())->toBe([$kept->id])
+        ->and(Section::where('document_id', $document->id)->count())->toBe(0)
+        ->and(Unit::count())->toBe(0)
+        ->and(ReviewState::count())->toBe(0)
+        ->and(Attempt::count())->toBe(0)
+        ->and(RecitationSession::find($session->id))->toBeNull();
 });
+
+test('a creed or catechism is added as the user’s own text, split into sections', function () {
+    $this->post(route('documents.store-starter'), ['starter' => 'westminster-shorter-catechism'])
+        ->assertInertiaFlash('toast.message', 'Added Westminster Shorter Catechism.');
+
+    $document = Document::sole();
+    $sections = $document->sections()->orderBy('position')->get();
+
+    expect($document->user_id)->toBe($this->user->id)
+        ->and($document->title)->toBe('Westminster Shorter Catechism')
+        ->and($sections)->toHaveCount(11)
+        ->and($sections[0]->title)->toBe('Questions 1–10')
+        ->and($sections[10]->title)->toBe('Questions 101–107')
+        ->and($document->units()->count())->toBe(107)
+        ->and($sections[0]->units()->orderBy('position')->first()->prompt)->toBe('What is the chief end of man?')
+        ->and($sections[0]->units()->orderBy('position')->first()->recitation_text)->toStartWith('Man’s chief end is to glorify God')
+        ->and(ReviewState::count())->toBe(0);
+});
+
+test('adding a starter text it already has opens the one the user has', function () {
+    $this->post(route('documents.store-starter'), ['starter' => 'apostles-creed']);
+    $document = Document::sole();
+    // Shows the first toast, so it's gone.
+    $this->get(route('documents.show', $document));
+
+    $this->post(route('documents.store-starter'), ['starter' => 'apostles-creed'])
+        ->assertRedirect(route('documents.show', $document))
+        ->assertInertiaFlashMissing('toast');
+
+    expect(Document::count())->toBe(1)
+        ->and($document->units()->count())->toBe(3);
+});
+
+test('another user’s copy of a starter text is not theirs', function () {
+    $this->post(route('documents.store-starter'), ['starter' => 'apostles-creed']);
+    $this->actingAs(User::factory()->create())->post(route('documents.store-starter'), ['starter' => 'apostles-creed']);
+
+    expect(Document::count())->toBe(2)
+        ->and(Document::pluck('user_id')->unique())->toHaveCount(2);
+});
+
+test('only a known starter text can be added', function (?string $starter) {
+    $this->post(route('documents.store-starter'), ['starter' => $starter])->assertSessionHasErrors('starter');
+
+    expect(Document::count())->toBe(0);
+})->with(['unknown' => ['the-heidelberg-catechism'], 'missing' => [null]]);

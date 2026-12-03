@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 /**
- * For models with their own schedule and history (units and passages).
+ * For models with their own schedule and history (verses and cards).
  *
  * These tables are polymorphic, so there's no foreign key to cascade.
  */

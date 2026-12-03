@@ -29,6 +29,42 @@ final readonly class VerseRange
         return new self($book, $chapter, 1, $book->verseCount($chapter));
     }
 
+    /**
+     * Some verses of one chapter, in runs: "Genesis 1:1", "Genesis 1:1–5",
+     * "Genesis 1:1, 3, 5–7", or "Genesis 1" once every verse is there.
+     *
+     * @param  iterable<int>  $verses
+     */
+    public static function labelVerses(Book $book, int $chapter, iterable $verses): string
+    {
+        $verses = array_values(array_unique(is_array($verses) ? $verses : iterator_to_array($verses, false)));
+        sort($verses);
+
+        if ($verses === [] || count($verses) === $book->verseCount($chapter)) {
+            return self::wholeChapter($book, $chapter)->label();
+        }
+
+        $runs = [];
+        $start = $end = $verses[0];
+
+        foreach (array_slice($verses, 1) as $verse) {
+            if ($verse === $end + 1) {
+                $end = $verse;
+
+                continue;
+            }
+
+            $runs[] = [$start, $end];
+            $start = $end = $verse;
+        }
+
+        $runs[] = [$start, $end];
+        $first = (new self($book, $chapter, $runs[0][0], $runs[0][1]))->label();
+        $rest = array_map(fn (array $run) => $run[0] === $run[1] ? (string) $run[0] : "{$run[0]}–{$run[1]}", array_slice($runs, 1));
+
+        return implode(', ', [$first, ...$rest]);
+    }
+
     public function verseCount(): int
     {
         return $this->to - $this->from + 1;

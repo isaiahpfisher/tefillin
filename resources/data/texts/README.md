@@ -1,6 +1,6 @@
 # Built-in catechisms and creeds
 
-The words of each `App\Library\BuiltInText` (spec §4.5). The app reads these files directly, so they need no seeding.
+The words of each `App\Library\StarterText` (spec §4.5). Adding one copies its words into a document the user owns.
 
 All are public domain. They follow Philip Schaff, _The Creeds of Christendom_ (Harper & Brothers, 1877), from [CCEL](https://www.ccel.org/ccel/schaff/creeds1.html).
 
@@ -20,7 +20,7 @@ Don't use the Creeds.json creeds without checking them. Its Apostles' Creed is a
 
 ## Editing
 
-- **Never add, remove, or reorder items.** They're numbered from 1, and users' schedules and history depend on those numbers. Correcting words is safe.
-- **Use the spelling a transcriber would write**, such as "forever", "neighbor", and "cannot". For other spellings of one word, add a pair to `../homophones.php`. It can't match one word with two.
+- Changes reach only texts added afterward, since each user has their own copy.
+- **Use the spelling a transcriber would write**, such as "forever", "neighbor", and "cannot".
 
 Format: `{"title", "items": [{"prompt", "text"}]}`. Only the catechism's items have prompts. The rest are null.

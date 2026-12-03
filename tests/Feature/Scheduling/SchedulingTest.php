@@ -2,13 +2,10 @@
 
 use App\Bible\Book;
 use App\Enums\Grade;
-use App\Enums\Strictness;
-use App\Enums\WordStatus;
-use App\Grading\GradingSettings;
-use App\Grading\RecitationGrader;
-use App\Library\AddScripture;
+use App\Grading\Judge\Note;
+use App\Grading\Judge\NoteKind;
+use App\Grading\Judge\Verdict;
 use App\Models\Attempt;
-use App\Models\Passage;
 use App\Models\ReviewState;
 use App\Models\Translation;
 use App\Models\Unit;
@@ -25,12 +22,16 @@ beforeEach(function () {
     $this->kjv = Translation::factory()->create(['code' => 'KJV']);
     $this->unit = Unit::factory()->scripture(Book::John, 11, 35, $this->kjv)->for($this->user)->create();
     $this->scheduler = app(Scheduler::class);
-    $this->settings = new GradingSettings(Strictness::Verbatim, 95);
 });
 
 function chicago(string $local): CarbonImmutable
 {
     return CarbonImmutable::parse($local, 'America/Chicago');
+}
+
+function wordPerfect(string $said = 'Jesus wept'): Verdict
+{
+    return new Verdict(100, $said, 'Word for word.');
 }
 
 test('an item has no schedule until its first recitation, which sets the interval', function () {
@@ -103,8 +104,7 @@ test('maturity means an interval over 21 days', function (int $days, bool $matur
 })->with([[21, false], [22, true]]);
 
 test('reset schedule starts the item fresh and keeps its history', function () {
-    $result = app(RecitationGrader::class)->gradeUnit('Jesus wept.', 'jesus wept', $this->settings);
-    app(RecordAttempt::class)->forUnit($this->unit, $result, $this->settings, 'Jesus wept.', 'jesus wept');
+    app(RecordAttempt::class)->forUnit($this->unit, wordPerfect(), 100, 85, 'Jesus wept.');
 
     $this->scheduler->reset($this->unit);
 
@@ -113,77 +113,91 @@ test('reset schedule starts the item fresh and keeps its history', function () {
 });
 
 test('a unit attempt records everything in §8.1 and updates the schedule', function () {
-    $result = app(RecitationGrader::class)->gradeUnit('Jesus wept.', 'jesus cried', $this->settings);
+    $verdict = new Verdict(50, 'Jesus cried', 'One word changed.', [
+        new Note(NoteKind::Changed, 'wept', 'Jesus wept.', 'cried', true, 'A different word.'),
+    ]);
 
-    $attempt = app(RecordAttempt::class)->forUnit($this->unit, $result, $this->settings, 'Jesus wept.', 'jesus cried', chicago('2026-10-27 01:00'));
+    $attempt = app(RecordAttempt::class)->forUnit($this->unit, $verdict, 50, 85, 'Jesus wept.', [], chicago('2026-10-27 01:00'));
     $attempt = $attempt->fresh();
 
     expect($attempt->practiced_on)->toBe('2026-10-26')
+        ->and($attempt->user_id)->toBe($this->user->id)
         ->and($attempt->translation_id)->toBe($this->kjv->id)
-        ->and($attempt->strictness)->toBe(Strictness::Verbatim)
-        ->and($attempt->threshold)->toBe(95)
+        ->and($attempt->threshold)->toBe(85)
         ->and($attempt->accuracy)->toBe(50.0)
         ->and($attempt->grade)->toBe(Grade::Again)
-        ->and($attempt->transcript)->toBe('jesus cried')
+        ->and($attempt->transcript)->toBe('Jesus cried')
         ->and($attempt->target_text)->toBe('Jesus wept.')
-        ->and($attempt->word_diffs[1])->toMatchArray(['status' => WordStatus::Substituted->value, 'target' => 'wept.', 'spoken' => 'cried', 'counts' => true])
-        ->and($this->unit->fresh()->reviewState->reviews)->toBe(1);
+        ->and($attempt->summary)->toBe('One word changed.')
+        ->and($attempt->notes)->toBe([
+            ['kind' => 'changed', 'reference' => 'wept', 'context' => 'Jesus wept.', 'said' => 'cried', 'counts' => true, 'note' => 'A different word.'],
+        ])
+        ->and($attempt->hinted)->toBe([])
+        ->and($this->unit->fresh()->reviewState->reviews)->toBe(1)
+        ->and($this->unit->fresh()->reviewState->last_reviewed_on)->toBe('2026-10-26');
 });
 
-test('a passage run grades and reschedules the passage and every unit', function () {
-    app(AddScripture::class)($this->user, $this->kjv, 'Ps 23:1-2');
-    $passage = Passage::sole();
-    $units = array_values($passage->units->all());
-    $texts = ['The LORD is my shepherd', 'He maketh me to lie down'];
+test('the grade comes from the score after hints, not the judge\'s score', function () {
+    // The judge heard it word for word, but one of two words was hinted.
+    $attempt = app(RecordAttempt::class)->forUnit($this->unit, wordPerfect(), 50.0, 85, 'Jesus wept.', ['wept.'])->fresh();
 
-    $result = app(RecitationGrader::class)->gradePassage($texts, 'the lord is my shepherd', $this->settings);
-    $attempt = app(RecordAttempt::class)->forPassage($passage, $units, $result, $this->settings, $texts, 'the lord is my shepherd');
-
-    $children = $attempt->unitAttempts()->orderBy('id')->get();
-
-    expect($attempt->attemptable_type)->toBe('passage')
-        ->and($attempt->transcript)->toBe('the lord is my shepherd')
-        ->and($children)->toHaveCount(2)
-        ->and($children[0]->grade)->toBe(Grade::Easy)
-        ->and($children[1]->grade)->toBe(Grade::Again)
-        ->and($passage->fresh()->reviewState->reviews)->toBe(1)
-        ->and($units[0]->fresh()->reviewState->interval_days)->toBe(8)
-        ->and($units[1]->fresh()->reviewState->interval_days)->toBe(1);
+    expect($attempt->accuracy)->toBe(50.0)
+        ->and($attempt->grade)->toBe(Grade::Again)
+        ->and($attempt->hinted)->toBe(['wept.'])
+        ->and($this->unit->fresh()->reviewState->interval_days)->toBe(1);
 });
 
-test('ESV attempts keep the transcript and word diff but no separate target text', function () {
+test('scores are rounded to one decimal place', function () {
+    $attempt = app(RecordAttempt::class)->forUnit($this->unit, wordPerfect(), 100 - 100 / 3, 50, 'Jesus wept.')->fresh();
+
+    expect($attempt->accuracy)->toBe(66.7)
+        ->and($attempt->grade)->toBe(Grade::Hard);
+});
+
+test('grades are banded by the passing score', function (float $score, int $threshold, Grade $grade) {
+    expect(Grade::forScore($score, $threshold))->toBe($grade);
+})->with([
+    'below the passing score' => [84.9, 85, Grade::Again],
+    'just passing' => [85, 85, Grade::Hard],
+    'good from 90' => [90, 85, Grade::Good],
+    'easy from 98' => [98, 85, Grade::Easy],
+    'a perfect score that still fails a passing score of 100' => [99.9, 100, Grade::Again],
+    'perfect' => [100, 100, Grade::Easy],
+    'a low passing score is still hard' => [60, 50, Grade::Hard],
+]);
+
+test('ESV attempts keep what was said and the notes but no target text', function () {
     $esv = Translation::esv();
     $unit = Unit::factory()->scripture(Book::John, 11, 35, $esv)->for($this->user)->create();
-    $target = 'Jesus wept.';
+    $verdict = new Verdict(50, 'Jesus', 'A word was missed.', [
+        new Note(NoteKind::Missed, 'wept', 'Jesus wept.', '', true, 'Not said'),
+    ]);
 
-    $result = app(RecitationGrader::class)->gradeUnit($target, 'jesus', $this->settings);
-    $attempt = app(RecordAttempt::class)->forUnit($unit, $result, $this->settings, $target, 'jesus')->fresh();
+    $attempt = app(RecordAttempt::class)->forUnit($unit, $verdict, 50, 85, 'Jesus wept.')->fresh();
 
     expect($attempt->target_text)->toBeNull()
-        ->and($attempt->transcript)->toBe('jesus')
-        ->and(array_column($attempt->word_diffs, 'target'))->toBe(['Jesus', 'wept.'])
-        ->and(array_column($attempt->word_diffs, 'status'))->toBe([WordStatus::Correct->value, WordStatus::Missing->value]);
+        ->and($attempt->transcript)->toBe('Jesus')
+        ->and(array_column($attempt->notes, 'reference'))->toBe(['wept']);
 });
 
 test('a failed save leaves neither an attempt nor a schedule change', function () {
-    $result = app(RecitationGrader::class)->gradeUnit('Jesus wept.', 'jesus wept', $this->settings);
     $this->mock(Scheduler::class)->shouldReceive('record')->andThrow(new RuntimeException('boom'));
 
-    expect(fn () => app(RecordAttempt::class)->forUnit($this->unit, $result, $this->settings, 'Jesus wept.', 'jesus wept'))
-        ->toThrow(RuntimeException::class);
+    expect(fn () => app(RecordAttempt::class)->forUnit($this->unit, wordPerfect(), 100, 85, 'Jesus wept.'))
+        ->toThrow(RuntimeException::class, 'boom');
 
-    expect(Attempt::count())->toBe(0);
+    expect(Attempt::count())->toBe(0)
+        ->and(ReviewState::count())->toBe(0);
 });
 
 test('deleting items or accounts removes schedules and attempts', function () {
-    $result = app(RecitationGrader::class)->gradeUnit('Jesus wept.', 'jesus wept', $this->settings);
-    app(RecordAttempt::class)->forUnit($this->unit, $result, $this->settings, 'Jesus wept.', 'jesus wept');
+    app(RecordAttempt::class)->forUnit($this->unit, wordPerfect(), 100, 85, 'Jesus wept.');
 
     $this->unit->delete();
     expect(ReviewState::count())->toBe(0)->and(Attempt::count())->toBe(0);
 
     $other = Unit::factory()->scripture(Book::John, 3, 16, $this->kjv)->for($this->user)->create();
-    app(RecordAttempt::class)->forUnit($other, $result, $this->settings, 'Jesus wept.', 'jesus wept');
+    app(RecordAttempt::class)->forUnit($other, wordPerfect(), 100, 85, 'Jesus wept.');
 
     $this->user->delete();
     expect(ReviewState::count())->toBe(0)->and(Attempt::count())->toBe(0);

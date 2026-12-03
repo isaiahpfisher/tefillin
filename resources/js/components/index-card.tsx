@@ -46,7 +46,7 @@ export function IndexCard({
                 )}
             </div>
             {prompt && (
-                <div className="mt-5 font-scripture text-xl font-medium text-balance sm:text-2xl">
+                <div className="mt-5 font-scripture text-xl font-medium text-pretty sm:text-2xl">
                     {prompt}
                 </div>
             )}
@@ -166,16 +166,5 @@ export function WordMissed({ children }: { children: ReactNode }) {
             {children}
             <span className="sr-only">)</span>
         </span>
-    );
-}
-
-// Where something was skipped during a recitation, without saying what.
-export function WordGap() {
-    return (
-        <span
-            role="img"
-            aria-label="skipped"
-            className="mx-0.5 inline-block w-[2em] border-b-3 border-dashed border-word-skipped align-baseline"
-        />
     );
 }

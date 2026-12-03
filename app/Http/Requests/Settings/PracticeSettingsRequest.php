@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Settings;
 
-use App\Enums\Strictness;
+use App\Enums\GradingMode;
 use App\Models\Translation;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -27,7 +27,7 @@ class PracticeSettingsRequest extends FormRequest
     {
         return [
             'default_translation_id' => ['required', 'integer', Translation::choiceRule()],
-            'strictness' => ['required', Rule::enum(Strictness::class)],
+            'grading_mode' => ['required', Rule::enum(GradingMode::class)],
             'threshold' => ['required', 'integer', 'between:50,100'],
             'live_feedback' => ['required', 'boolean'],
             'auto_end_seconds' => ['required', 'integer', 'between:1,5'],

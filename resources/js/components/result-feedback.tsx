@@ -1,21 +1,13 @@
 import type { ReactNode } from 'react';
-import { Caret, WordGap } from '@/components/index-card';
-import { corrections, tally, whatWasSaid } from '@/lib/marks';
-import type {
-    Correction,
-    DiffWord,
-    Mark,
-    MarkKind,
-    Ranges,
-    SpokenKind,
-} from '@/lib/marks';
+import { Caret } from '@/components/index-card';
+import { ordered, tally, whatWasSaid } from '@/lib/marks';
+import type { Note } from '@/lib/marks';
 import { cn } from '@/lib/utils';
 
-const MOST_CORRECTIONS = 6;
-const LONGEST_CORRECTION = 8;
+type Counted = ReturnType<typeof tally>;
 
 const keys: {
-    kind: Exclude<MarkKind, 'correct'>;
+    kind: keyof Counted;
     label: string;
     sample: ReactNode;
 }[] = [
@@ -51,35 +43,25 @@ const keys: {
         ),
     },
     {
-        kind: 'reworded',
-        label: 'in your own words',
-        sample: (
-            <>
-                <span className="word-reworded">word</span>{' '}
-                <span className="font-pencil text-muted-foreground">said</span>
-            </>
-        ),
-    },
-    {
-        kind: 'forgiven',
-        label: 'not counted',
+        kind: 'allowed',
+        label: 'fine as said',
         sample: <span className="word-forgiven">word</span>,
     },
 ];
 
-// What each mark on the card means, and how many words it covers. Only marks
-// that were used are listed.
+// What each mark on the card means, and how many there are. Only marks that
+// were used are listed.
 export function MarkKey({
-    marks,
-    outOfOrder = 0,
+    notes,
+    hinted = [],
 }: {
-    marks: Mark[];
-    outOfOrder?: number;
+    notes: Note[];
+    hinted?: string[];
 }) {
-    const counts = tally(marks);
+    const counts = tally(notes, hinted);
     const used = keys.filter(({ kind }) => counts[kind] > 0);
 
-    if (used.length === 0 && outOfOrder === 0) {
+    if (used.length === 0 && counts.moved === 0) {
         return null;
     }
 
@@ -104,10 +86,10 @@ export function MarkKey({
                     </span>
                 </li>
             ))}
-            {outOfOrder > 0 && (
+            {counts.moved > 0 && (
                 <li>
                     <span className="font-semibold tabular-nums">
-                        {outOfOrder}
+                        {counts.moved}
                     </span>{' '}
                     out of order
                 </li>
@@ -116,40 +98,22 @@ export function MarkKey({
     );
 }
 
-const spokenClasses: Record<Exclude<SpokenKind, 'gap'>, string> = {
-    same: '',
-    different: 'word-unmatched',
-    reworded: 'word-reworded',
-    hinted: 'bg-hint box-decoration-clone px-0.5 text-hint-foreground',
-    ignored: 'text-muted-foreground',
-};
-
 // Everything that was heard, to compare with the text above it. Always shown,
-// however it was graded, with the parts that differ marked.
-export function WhatYouSaid({
-    words,
-    reworded,
-}: {
-    words: DiffWord[];
-    reworded: Ranges;
-}) {
-    const spoken = whatWasSaid(words, reworded);
-    const heard = spoken.some(({ kind }) => kind !== 'gap');
+// however it was graded, with the parts that cost points marked.
+export function WhatYouSaid({ said, notes }: { said: string; notes: Note[] }) {
+    const heard = whatWasSaid(said, notes);
 
     return (
         <section aria-label="What you said">
             <h3 className="text-sm font-semibold">What you said</h3>
-            {heard ? (
+            {said.trim() !== '' ? (
                 <p className="mt-1 font-scripture text-lg leading-relaxed">
-                    {spoken.map(({ kind, text }, index) => (
-                        <span key={index}>
-                            {kind === 'gap' ? (
-                                <WordGap />
-                            ) : (
-                                <span className={spokenClasses[kind]}>
-                                    {text}
-                                </span>
-                            )}{' '}
+                    {heard.map(({ text, different }, index) => (
+                        <span
+                            key={index}
+                            className={cn(different && 'word-unmatched')}
+                        >
+                            {text}
                         </span>
                     ))}
                 </p>
@@ -162,117 +126,126 @@ export function WhatYouSaid({
     );
 }
 
-// What the marks mean while reciting.
-export function LiveKey() {
-    return (
-        <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
-            <span>
-                <span
-                    aria-hidden="true"
-                    className="word-unmatched font-scripture"
-                >
-                    word
-                </span>{' '}
-                doesn’t match
-            </span>
-            <span>
-                <WordGap /> something was skipped
-            </span>
-        </p>
-    );
-}
-
-const labels: Record<Correction['kind'], string> = {
-    missed: 'Missed',
+const labels: Record<Note['kind'], string> = {
     changed: 'Changed',
+    missed: 'Missed',
     added: 'Added',
-    hinted: 'Hinted',
-    correct: '',
-    reworded: '',
-    forgiven: '',
+    moved: 'Moved',
 };
 
-// Each mistake as a line to study, with the words around it.
-export function Corrections({ marks }: { marks: Mark[] }) {
-    const all = corrections(marks);
+// Claude's notes, one line each: where it was, what was said, and why it
+// matters. Those that cost points come first.
+export function Notes({ notes }: { notes: Note[] }) {
+    const shown = ordered(notes);
 
-    if (all.length === 0) {
+    if (shown.length === 0) {
         return null;
     }
 
-    const hidden = all.length - MOST_CORRECTIONS;
-
     return (
         <section className="border-t pt-3">
-            <h3 className="text-sm font-semibold">What to work on</h3>
+            <h3 className="text-sm font-semibold">Notes</h3>
             <ul className="mt-1 divide-y">
-                {all.slice(0, MOST_CORRECTIONS).map((item, index) => (
+                {shown.map((note, index) => (
                     <li
                         key={index}
-                        className="grid gap-x-4 gap-y-0.5 py-2 sm:grid-cols-[5rem_1fr] sm:items-baseline"
+                        className="grid gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[6.5rem_1fr] sm:items-baseline"
                     >
-                        <span className="text-sm text-muted-foreground">
-                            {labels[item.kind]}
-                        </span>
-                        <span>
-                            <span className="font-scripture">
-                                <span className="text-muted-foreground">
-                                    {item.before}{' '}
-                                </span>
-                                {item.kind === 'added' ? (
-                                    <Said>{item.said}</Said>
-                                ) : (
-                                    <strong className="font-medium">
-                                        {shorten(item.text)}
-                                    </strong>
+                        <span className="text-sm">
+                            <span
+                                className={cn(
+                                    'font-medium',
+                                    note.counts
+                                        ? 'text-word-wrong'
+                                        : 'text-muted-foreground',
                                 )}
-                                <span className="text-muted-foreground">
-                                    {' '}
-                                    {item.after}
-                                </span>
+                            >
+                                {labels[note.kind]}
                             </span>
-                            {item.kind === 'changed' && (
-                                <span className="ml-3 text-sm whitespace-nowrap text-muted-foreground">
-                                    you said <Said>{item.said}</Said>
+                            {!note.counts && note.kind !== 'moved' && (
+                                <span className="block text-xs text-muted-foreground">
+                                    not counted
+                                </span>
+                            )}
+                        </span>
+                        <span className="min-w-0">
+                            <Where note={note} />
+                            {note.said && note.kind !== 'missed' && (
+                                <span className="ml-3 text-sm text-muted-foreground">
+                                    you said{' '}
+                                    {note.counts ? (
+                                        <del className="font-pencil text-base text-word-wrong">
+                                            {note.said}
+                                        </del>
+                                    ) : (
+                                        <span className="font-pencil text-base">
+                                            {note.said}
+                                        </span>
+                                    )}
+                                </span>
+                            )}
+                            {note.note && (
+                                <span className="mt-0.5 block text-sm text-muted-foreground">
+                                    {note.note}
                                 </span>
                             )}
                         </span>
                     </li>
                 ))}
             </ul>
-            {hidden > 0 && (
-                <p className="text-sm text-muted-foreground">
-                    {hidden} more {hidden === 1 ? 'is' : 'are'} marked above.
-                </p>
-            )}
         </section>
     );
 }
 
-function Said({ children }: { children: ReactNode }) {
+const LONGEST_REFERENCE = 12;
+
+// The words from the text, with a little around them.
+function Where({ note }: { note: Note }) {
+    const reference = shorten(note.reference);
+
+    if (note.kind === 'added' && note.reference === '') {
+        return (
+            <span className="font-scripture text-muted-foreground">
+                At the start
+            </span>
+        );
+    }
+
+    const at = note.context.indexOf(note.reference);
+    const before = at > 0 ? note.context.slice(0, at) : '';
+    const after = at >= 0 ? note.context.slice(at + note.reference.length) : '';
+
     return (
-        <del className="font-pencil text-base text-word-wrong">{children}</del>
+        <span className="font-scripture">
+            <span className="text-muted-foreground">{before}</span>
+            {note.kind === 'added' ? (
+                <>
+                    <span className="text-muted-foreground">{reference}</span>{' '}
+                    <Caret className="text-word-wrong" />
+                </>
+            ) : (
+                <strong className="font-medium">{reference}</strong>
+            )}
+            <span className="text-muted-foreground">{after}</span>
+        </span>
     );
 }
 
 function shorten(text: string) {
     const words = text.split(' ');
 
-    return words.length > LONGEST_CORRECTION
-        ? `${words.slice(0, LONGEST_CORRECTION - 2).join(' ')}… (${words.length} words)`
+    return words.length > LONGEST_REFERENCE
+        ? `${words.slice(0, LONGEST_REFERENCE - 3).join(' ')} … ${words.slice(-2).join(' ')}`
         : text;
 }
 
-// The score that decided a pass, with what was needed marked on it: accuracy,
-// or how much of the meaning was kept.
+// The score that decided a pass, with what was needed marked on it.
 export function ScoreBar({
     score,
-    measure = 'accurate',
     threshold,
     passed,
 }: {
     score: number;
-    measure?: string;
     threshold: number;
     passed: boolean;
 }) {
@@ -280,13 +253,13 @@ export function ScoreBar({
         <div>
             <div
                 role="img"
-                aria-label={`${score}% ${measure}. ${threshold}% is needed to pass.`}
+                aria-label={`${score}%. ${threshold}% is needed to pass.`}
                 className="relative h-3"
             >
                 <div className="absolute inset-x-0 inset-y-0.5 overflow-hidden rounded-sm border bg-muted">
                     <div
                         className={cn(
-                            'h-full',
+                            'score-fill h-full',
                             passed ? 'bg-grade-easy' : 'bg-word-wrong',
                         )}
                         style={{ width: `${score}%` }}
@@ -301,11 +274,32 @@ export function ScoreBar({
                 aria-hidden="true"
                 className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-muted-foreground"
             >
-                <span>
-                    {score}% {measure}
-                </span>
+                <span>{score}%</span>
                 <span>{threshold}% to pass</span>
             </p>
         </div>
+    );
+}
+
+// A teacher's note in the margin, in red pencil: Claude's one-line summary.
+export function MarginNote({
+    children,
+    passed,
+    className,
+}: {
+    children: ReactNode;
+    passed: boolean;
+    className?: string;
+}) {
+    return (
+        <p
+            className={cn(
+                '-rotate-1 font-pencil text-xl leading-snug',
+                passed ? 'text-grade-easy' : 'text-word-wrong',
+                className,
+            )}
+        >
+            {children}
+        </p>
     );
 }

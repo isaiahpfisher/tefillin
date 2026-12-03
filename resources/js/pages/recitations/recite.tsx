@@ -1,22 +1,22 @@
-import { Head, router, usePage } from '@inertiajs/react';
-import { ArrowRight, Mic, Square } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ArrowLeft, ArrowRight, Mic, Square } from 'lucide-react';
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
+import { EsvNotice } from '@/components/esv-notice';
 import { IndexCard } from '@/components/index-card';
-import { strictnessLabels } from '@/components/meaning-note';
-import { LiveWords } from '@/components/recitation-words';
-import { LiveKey } from '@/components/result-feedback';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useLeaveWarning } from '@/hooks/use-leave-warning';
 import { RecitationRun, initialRecitationState } from '@/lib/recitation-run';
-import type {
-    RecitationPreferences,
-    RecitationTarget,
-} from '@/lib/recitation-run';
-import { withTranslation } from '@/lib/utils';
+import type { RecitationPreferences } from '@/lib/recitation-run';
+import { cn, withTranslation } from '@/lib/utils';
 import { show } from '@/routes/recitations';
 
 type Props = {
@@ -24,10 +24,16 @@ type Props = {
     /** Prompts to answer one at a time. Empty to recite straight through. */
     cards: (string | null)[];
     source: string;
-    target: RecitationTarget;
+    /** How many verses or cards. */
+    count: number;
+    is_scripture: boolean;
+    unit_ids: number[];
+    back: { label: string; url: string };
     is_esv: boolean;
     translation: string | null;
-    strictness: string;
+    threshold: number;
+    /** How it will be graded, such as "Word for word, Standard". */
+    grading: string;
     usage: { exhausted: boolean };
     preferences: RecitationPreferences;
     autostart: boolean;
@@ -51,9 +57,14 @@ export default function Recite({
     title,
     cards,
     source,
-    target,
+    count,
+    is_scripture,
+    unit_ids,
+    back,
+    is_esv,
     translation,
-    strictness,
+    threshold,
+    grading,
     usage,
     preferences,
     autostart,
@@ -66,9 +77,11 @@ export default function Recite({
     // Starting over makes a new run. Only the first one starts by itself.
     const [attempt, setAttempt] = useState(0);
     const end = useRef<HTMLSpanElement>(null);
-    // Meaning mode can be switched for this session only (§5.3).
-    const [checkMeaning, setCheckMeaning] = useState(strictness === 'meaning');
-    const strictnessOverride = useRef<string | undefined>(undefined);
+    const ids = unit_ids.join(',');
+    const target = useMemo(
+        () => ({ unit_ids: ids.split(',').map(Number) }),
+        [ids],
+    );
     const online = useSyncExternalStore(
         subscribeToOnline,
         () => navigator.onLine,
@@ -78,14 +91,6 @@ export default function Recite({
     useEffect(() => {
         fakeTranscriptRef.current = fakeTranscript;
     }, [fakeTranscript]);
-
-    useEffect(() => {
-        if (checkMeaning === (strictness === 'meaning')) {
-            strictnessOverride.current = undefined;
-        } else {
-            strictnessOverride.current = checkMeaning ? 'meaning' : 'standard';
-        }
-    }, [checkMeaning, strictness]);
 
     const { phase, card } = state;
     const listening = phase === 'listening';
@@ -144,7 +149,7 @@ export default function Recite({
         if (listening) {
             end.current?.scrollIntoView({ block: 'nearest' });
         }
-    }, [listening, state.judgments]);
+    }, [listening, state.heard]);
 
     const startOver = () => {
         setState(initialRecitationState);
@@ -174,7 +179,7 @@ export default function Recite({
                 if (run.current && listening) {
                     run.current.next();
                 } else if (run.current && canStart) {
-                    void run.current.start(strictnessOverride.current);
+                    void run.current.start();
                 }
             } else if (event.key.toLowerCase() === 'h' && listening) {
                 void run.current?.hint();
@@ -191,7 +196,19 @@ export default function Recite({
             <Head title={`Recite ${title}`} />
 
             <div className="w-full space-y-5 p-4 sm:p-6">
-                <h1 className="sr-only">Recite {title}</h1>
+                <h1 className="sr-only">
+                    Recite{' '}
+                    {withTranslation(hasCards ? source : title, translation)}
+                </h1>
+                {phase === 'ready' && (
+                    <Link
+                        href={back.url}
+                        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {back.label}
+                    </Link>
+                )}
 
                 {several && <CardProgress card={card} total={cards.length} />}
 
@@ -208,22 +225,27 @@ export default function Recite({
                         )
                     }
                     footer={
-                        state.settings && (
-                            <span>
-                                <span>
-                                    {strictnessLabels[
-                                        state.settings.strictness
-                                    ] ?? state.settings.strictness}
-                                </span>{' '}
-                                · {state.settings.threshold}% to pass
-                            </span>
-                        )
+                        <span>
+                            {hasCards
+                                ? `${count} ${count === 1 ? 'card' : 'cards'}`
+                                : is_scripture
+                                  ? `${count} ${count === 1 ? 'verse' : 'verses'}`
+                                  : `${count} ${count === 1 ? 'part' : 'parts'}`}{' '}
+                            · {grading} ·{' '}
+                            {state.settings?.threshold ?? threshold}% to pass
+                        </span>
                     }
                 >
                     <div className="min-h-[8.1rem]">
-                        {state.judgments.length > 0 ? (
+                        {state.heard.trim() !== '' ? (
                             <>
-                                <LiveWords judgments={state.judgments} />
+                                <span>{state.heard}</span>
+                                {listening && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="ml-1 inline-block h-[1em] w-0.5 translate-y-[0.15em] bg-primary motion-safe:animate-pulse"
+                                    />
+                                )}
                                 <span ref={end} className="scroll-mb-40" />
                             </>
                         ) : (
@@ -237,7 +259,12 @@ export default function Recite({
                     </div>
                 </IndexCard>
 
-                {state.judgments.length > 0 && <LiveKey />}
+                {listening && preferences.live_feedback && (
+                    <LiveProgress
+                        progress={state.progress}
+                        paused={state.livePaused}
+                    />
+                )}
 
                 {state.hints.length > 0 && (
                     <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -318,6 +345,8 @@ export default function Recite({
                                 className="flex items-center gap-2 text-sm text-muted-foreground"
                             >
                                 <span className="size-2 rounded-full bg-word-wrong motion-safe:animate-pulse" />
+                                <span className="sr-only">Recording</span>
+                                <LevelMeter level={state.level} />
                                 <span className="tabular-nums">
                                     {formatTime(state.elapsedSeconds)}
                                 </span>
@@ -338,11 +367,7 @@ export default function Recite({
                             type="button"
                             size="lg"
                             disabled={!canStart}
-                            onClick={() =>
-                                void run.current?.start(
-                                    strictnessOverride.current,
-                                )
-                            }
+                            onClick={() => void run.current?.start()}
                         >
                             {phase === 'starting' ? <Spinner /> : <Mic />}
                             Start
@@ -355,7 +380,7 @@ export default function Recite({
                             className="flex items-center gap-2 text-muted-foreground"
                         >
                             <Spinner />
-                            Checking every word…
+                            Reading it over, word by word…
                         </p>
                     )}
 
@@ -398,32 +423,6 @@ export default function Recite({
                     )}
                 </div>
 
-                {phase === 'ready' && (
-                    <div className="flex items-start gap-3 text-sm">
-                        <Checkbox
-                            id="check-meaning"
-                            checked={checkMeaning}
-                            onCheckedChange={(checked) =>
-                                setCheckMeaning(checked === true)
-                            }
-                            className="mt-0.5"
-                        />
-                        <Label
-                            htmlFor="check-meaning"
-                            className="block leading-snug font-normal"
-                        >
-                            <span className="font-medium">Check meaning</span>
-                            <span className="block text-muted-foreground">
-                                {checkMeaning
-                                    ? 'Your own words pass if every part keeps its meaning.'
-                                    : 'Graded word for word.'}{' '}
-                                For this recitation only; change the default in
-                                practice settings.
-                            </span>
-                        </Label>
-                    </div>
-                )}
-
                 <p className="text-sm text-muted-foreground">
                     {!online && 'No connection. '}
                     {exhausted &&
@@ -434,8 +433,12 @@ export default function Recite({
                         (several
                             ? 'Press Start or the space bar, then answer each card from memory, one at a time.'
                             : 'Press Start or the space bar, then recite from memory.')}
+                    {online &&
+                        !exhausted &&
+                        phase === 'ready' &&
+                        ' Old or modern English, a restart, or a word that sounds the same won’t count against you.'}
                     {listening &&
-                        `Press the space bar ${isLast ? 'to end' : 'for the next card'}, or H for a hint. A hinted word counts as missed.`}
+                        `Press the space bar ${isLast ? 'to end' : 'for the next card'}, or H for a hint. Each hinted word takes a little off the score.`}
                     {listening &&
                         hasCards &&
                         ' It’s fine to read the question aloud first.'}
@@ -471,8 +474,62 @@ export default function Recite({
                         />
                     </div>
                 )}
+
+                {/* Hints show words of the text. */}
+                {is_esv && <EsvNotice />}
             </div>
         </>
+    );
+}
+
+// How far through the text, as it's followed live. It shows nothing of the
+// text itself (§6.3).
+function LiveProgress({
+    progress,
+    paused,
+}: {
+    progress: number;
+    paused: boolean;
+}) {
+    const percent = Math.round(progress * 100);
+
+    return (
+        <div
+            role="progressbar"
+            aria-label="How far through"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className={cn(
+                'h-1 overflow-hidden rounded-sm bg-muted',
+                paused && 'opacity-50',
+            )}
+        >
+            <div
+                className="h-full bg-primary motion-safe:transition-[width] motion-safe:duration-500"
+                style={{ width: `${percent}%` }}
+            />
+        </div>
+    );
+}
+
+// How loud the microphone is, so it's clear it can hear.
+function LevelMeter({ level }: { level: number }) {
+    const bars = [0.15, 0.35, 0.55, 0.75, 0.95];
+
+    return (
+        <span aria-hidden="true" className="flex h-4 items-end gap-0.5">
+            {bars.map((at, index) => (
+                <span
+                    key={index}
+                    className={cn(
+                        'w-1 rounded-[1px] motion-safe:transition-[height,background-color] motion-safe:duration-150',
+                        level >= at ? 'bg-primary' : 'bg-border',
+                    )}
+                    style={{ height: `${30 + index * 17.5}%` }}
+                />
+            ))}
+        </span>
     );
 }
 

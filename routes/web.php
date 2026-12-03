@@ -6,12 +6,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('privacy', 'privacy')->name('privacy');
+Route::inertia('copyright', 'copyright')->name('copyright');
 
 Route::middleware('auth')->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('progress', [ProgressController::class, 'index'])->name('progress.index');
     Route::get('progress/units/{unit}', [ProgressController::class, 'unit'])->name('history.unit');
-    Route::get('progress/passages/{passage}', [ProgressController::class, 'passage'])->name('history.passage');
 });
 
 require __DIR__.'/library.php';

@@ -19,34 +19,32 @@ const PSALM_8 = [
 ];
 
 /**
+ * Following along live always matches words at Standard strictness; Claude
+ * grades the recitation at the end.
+ *
  * @param  non-empty-list<string>  $texts
- * @return array{int, int, list<string>} The user's place, the length of the text, and what's shown.
+ * @return array{int, int} The user's place, and the length of the text.
  */
-function liveProgress(array $texts, string $said, Strictness $strictness = Strictness::Standard): array
+function liveProgress(array $texts, string $said): array
 {
     $normalizer = new Normalizer;
     $passage = (new RecitationGrader($normalizer, new Aligner, new RecitationRules($normalizer)))
-        ->gradePassage($texts, $said, new GradingSettings($strictness, 95), inProgress: true)
+        ->gradePassage($texts, $said, new GradingSettings(Strictness::Standard, 85), inProgress: true)
         ->passage;
 
-    return [
-        LiveFeedback::position($passage),
-        $passage->targetWords,
-        array_map(fn (array $judgment) => $judgment['text'] ?? '[gap]', LiveFeedback::judgments($passage)),
-    ];
+    return [LiveFeedback::position($passage), $passage->targetWords];
 }
 
-test('repeated words are matched where they were said, not at the end', function (array $texts, string $said, Strictness $strictness) {
-    [$position, $length, $shown] = liveProgress($texts, $said, $strictness);
+test('repeated words are matched where they were said, not at the end', function (array $texts, string $said) {
+    [$position, $length] = liveProgress($texts, $said);
 
     expect($position)->toBe(count(explode(' ', $said)))
-        ->and($position)->toBeLessThan($length)
-        ->and($shown)->not->toContain('[gap]');
+        ->and($position)->toBeLessThan($length);
 })->with([
     'Philippians 4:4' => [PHILIPPIANS_4_4, 'Rejoice'],
     'John 1:1' => [JOHN_1_1, 'In the beginning was the Word and the Word was with God'],
     'Psalm 8' => [PSALM_8, 'O Lord our Lord how excellent is thy name in all the earth'],
-])->with([Strictness::Standard, Strictness::Verbatim]);
+]);
 
 test('the end is still reached', function (array $texts, string $said) {
     [$position, $length] = liveProgress($texts, $said);
@@ -59,7 +57,10 @@ test('the end is still reached', function (array $texts, string $said) {
     'a skipped verse' => [PSALM_8, PSALM_8[0].' '.PSALM_8[2]],
 ]);
 
-test('a skipped word still shows a gap', function () {
-    expect(liveProgress(JOHN_1_1, 'In the beginning the Word and')[2])
-        ->toBe(['In', 'the', 'beginning', '[gap]', 'the', 'Word', 'and']);
+test('a skipped word does not hold the user back', function () {
+    expect(liveProgress(JOHN_1_1, 'In the beginning the Word and')[0])->toBe(7);
+});
+
+test('nothing said is the start', function () {
+    expect(liveProgress(JOHN_1_1, '')[0])->toBe(0);
 });

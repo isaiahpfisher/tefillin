@@ -2,22 +2,23 @@
 
 namespace Database\Seeders;
 
-use App\Enums\Strictness;
-use App\Grading\Meaning\FakeSimilarityScorer;
-use App\Grading\Meaning\SemanticVerseChecker;
-use App\Library\AddBuiltInText;
-use App\Library\BuiltInText;
-use App\Library\CollectionItems;
+use App\Enums\GradingMode;
+use App\Grading\Judge\FakeJudge;
+use App\Grading\Judge\Note;
+use App\Grading\Judge\NoteKind;
+use App\Grading\Judge\Verdict;
+use App\Library\AddScripture;
 use App\Library\CreateDocument;
+use App\Library\StarterText;
 use App\Library\UnitText;
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\ReviewState;
 use App\Models\Translation;
 use App\Models\Unit;
 use App\Models\User;
 use App\Recitation\RecitationEngine;
+use App\Recitation\RecitationPrompts;
 use App\Recitation\StartRecitation;
 use App\Services\Transcription\FakeTranscriber;
 use App\Support\PracticeDay;
@@ -35,10 +36,11 @@ use RuntimeException;
  *
  *     php artisan db:seed --class=DemoSeeder
  *
- * Every recitation goes through the app's own grading and scheduling, so the
- * marks, scores, and trouble words are real results. Dates count back from
- * today, and nothing is random, so it tells the same story each time. It
- * never calls a real transcription or meaning service.
+ * Every recitation goes through the app's own recitation engine and
+ * scheduling. The account grades for meaning, and Claude isn't called: the
+ * seeder writes the verdicts Claude would give, with the same kinds of notes, so the marks and trouble words
+ * look real. Dates count back from today, and nothing is random, so it tells
+ * the same story each time.
  *
  * Running it again resets the demo account, and only that account. It stops
  * if an account with the demo email has another name, as someone else made it.
@@ -56,18 +58,23 @@ class DemoSeeder extends Seeder
 
     private const WORDS_PER_SECOND = 2.2;
 
+    /** Points off for each word swap that counts, as Claude takes for a synonym. */
+    private const SWAP_COST = 3;
+
     private User $user;
 
     private Translation $kjv;
 
     private FakeTranscriber $transcriber;
 
+    private FakeJudge $judge;
+
     private RecitationEngine $engine;
 
-    /** @var list<array{item: Unit|Passage, daysAgo: int, swaps: array<string, string>, words: int|null, skip: int|null, hintAfter: string|null}> */
+    /** @var list<array{units: list<Unit>, daysAgo: int, swaps: array<string, string|array{0: string, 1: string}>, words: int|null, skip: int|null, hintAfter: string|null}> */
     private array $takes = [];
 
-    /** @var array<string, int> Days until each item is next due, by key(). */
+    /** @var array<int, int> Days until each unit is next due, by id. */
     private array $dueIn = [];
 
     public function run(): void
@@ -87,9 +94,10 @@ class DemoSeeder extends Seeder
 
         $this->kjv = Translation::where('code', 'KJV')->firstOrFail();
         $this->transcriber = new FakeTranscriber;
+        $this->judge = new FakeJudge;
         $this->engine = app()->makeWith(RecitationEngine::class, [
             'transcriber' => $this->transcriber,
-            'meaning' => new SemanticVerseChecker(new FakeSimilarityScorer),
+            'judge' => $this->judge,
         ]);
 
         // All or nothing, so a failure can't leave half a demo.
@@ -112,7 +120,6 @@ class DemoSeeder extends Seeder
             ['Example results', route('recitations.show', $example)],
         ]);
         $this->command?->line('Open the example results after logging in. They show the marks even if your microphone or connection fails.');
-        $this->command?->line('They expire after a day, so run this again before each demo.');
     }
 
     /**
@@ -135,9 +142,9 @@ class DemoSeeder extends Seeder
             'email' => self::EMAIL,
             'password' => self::PASSWORD,
             'timezone' => is_string($timezone) ? $timezone : 'America/Chicago',
-            'strictness' => Strictness::Standard,
-            'threshold' => 95,
-            'default_translation_id' => $this->kjv->id,
+            'threshold' => 85,
+            // Its verdicts are Claude's, and Claude grades Meaning mode (§5.10).
+            'grading_mode' => GradingMode::Meaning,
             'created_at' => now()->subDays(self::FIRST_DAY),
         ]);
         $user->save();
@@ -147,46 +154,65 @@ class DemoSeeder extends Seeder
 
     private function planLibrary(): void
     {
-        $catechism = $this->planCatechism();
+        $this->planPsalm23();
+        $this->planCatechism();
         $this->planCreed();
         $this->planEsvTexts();
-
-        $this->collection('Word for word', Strictness::Verbatim, 95, [$catechism]);
     }
 
-    private function planCatechism(): Document
+    /**
+     * Memorized: a KJV chapter that's now solid.
+     */
+    private function planPsalm23(): void
     {
-        $document = app(AddBuiltInText::class)($this->user, BuiltInText::ShorterCatechism, range(1, 6));
+        $psalm = app(AddScripture::class)($this->user, $this->kjv, 'Psalm 23')->units;
 
-        [$end, $rule, $teach, $god] = $document->units()->get()->all();
+        $this->take($psalm, 80, ['I shall not want' => 'I will not want', 'restoreth' => 'restores', 'shadow of death' => 'shadow of darkness'], words: 60);
+        $this->take($psalm, 77, ['restoreth' => 'restores', 'shadow of death' => 'shadow of darkness', 'anointest' => 'anoint']);
+        $this->take($psalm, 70, ['shadow of death' => 'shadow of darkness']);
+        $this->take($psalm, 58, ['for ever' => ['forever', 'The same words run together.']]);
+        $this->take($psalm, 33);
+        $this->take($psalm, 12);
+        // Three weeks or more between reviews counts as memorized.
+        $this->due(14, ...$psalm);
+    }
 
-        // Due today: three questions, answered one card at a time.
-        $this->take($end, 62, ['enjoy him forever' => 'love him forever']);
-        $this->take($end, 59);
-        $this->take($end, 48);
-        $this->take($end, 23);
+    /**
+     * Due today: three questions, answered one card at a time.
+     */
+    private function planCatechism(): void
+    {
+        $document = $this->starter(StarterText::ShorterCatechism);
+
+        [$end, $rule, $teach, $god] = $document->units()->active()->orderBy('section_id')->orderBy('position')->limit(4)->get()->all();
+
+        $this->take([$end], 62, ['enjoy him forever' => 'love him forever']);
+        $this->take([$end], 59);
+        $this->take([$end], 48);
+        $this->take([$end], 23);
         $this->due(0, $end, $rule, $teach);
 
-        $this->take($rule, 57, ['contained' => 'found', 'only rule' => 'rule']);
-        $this->take($rule, 55);
-        $this->take($rule, 3);
-        $this->take($teach, 52, ['principally' => 'mainly']);
-        $this->take($teach, 50);
-        $this->take($teach, 6);
-        $this->take($god, 12, ['unchangeable' => 'unchanging', 'holiness, justice' => 'justice, holiness']);
-        $this->take($god, 11, ['unchangeable' => 'unchanging']);
-        $this->take($god, 10);
-
-        return $document;
+        $this->take([$rule], 57, ['contained' => 'found', 'only rule' => 'rule']);
+        $this->take([$rule], 55);
+        $this->take([$rule], 3);
+        $this->take([$teach], 52, ['principally' => 'mainly']);
+        $this->take([$teach], 50);
+        $this->take([$teach], 6);
+        $this->take([$god], 12, ['unchangeable' => 'unchanging', 'holiness, justice' => 'justice, holiness']);
+        $this->take([$god], 11, ['unchangeable' => 'unchanging']);
+        $this->take([$god], 10);
     }
 
     private function planCreed(): void
     {
-        $creed = $this->whole(app(AddBuiltInText::class)($this->user, BuiltInText::ApostlesCreed));
+        $creed = array_values($this->starter(StarterText::ApostlesCreed)->units()->active()->orderBy('position')->get()->all());
 
-        $this->take($creed, 92, ['Maker' => 'Creator', 'sitteth on' => 'sits at', 'quick' => 'living', 'from thence' => 'from there']);
-        $this->take($creed, 89, ['sitteth on' => 'sits at', 'quick' => 'living']);
-        $this->take($creed, 76, ['quick' => 'living']);
+        $quick = ['quick' => ['living', '“Living” is what “quick” means here, so it isn’t counted.']];
+        $sits = ['sitteth on' => ['sits at', 'A modern form of the same words.']];
+
+        $this->take($creed, 92, ['Maker' => 'Creator', ...$sits, ...$quick, 'from thence' => 'from there']);
+        $this->take($creed, 89, [...$sits, ...$quick]);
+        $this->take($creed, 76, $quick);
         $this->take($creed, 31);
 
         // Recited today: several kinds of mistake on one results page.
@@ -194,32 +220,35 @@ class DemoSeeder extends Seeder
             $creed,
             0,
             [
-                'suffered under Pontius Pilate, ' => 'suffered ',
+                'under Pontius Pilate,' => '',
                 'dead, and buried' => 'dead, buried',
-                'quick' => 'living',
-                'he shall come' => 'he shall surely one day come',
+                ...$quick,
+                'communion of saints' => 'community of saints',
             ],
             hintAfter: 'born of the Virgin',
         );
     }
 
     /**
-     * ESV chapters as custom texts. This works while the ESV option is off.
-     * Their titles don't say "ESV", so is_esv is false for them.
+     * ESV chapters as custom texts, so the demo works without an ESV key.
+     * "ESV" in the title labels them and shows Crossway's notice (§4.3).
+     * Together they're 30 verses, well within what may be stored.
      */
     private function planEsvTexts(): void
     {
         /** @var array{texts: array<string, array<string, string>>} $data */
         $data = json_decode((string) file_get_contents(database_path('data/demo-esv.json')), true, flags: JSON_THROW_ON_ERROR);
 
-        $this->planPsalm1($this->whole($this->document('Psalm 1', ['' => $data['texts']['Psalm 1']])));
-        $this->planGalatians1($this->whole($this->document('Galatians 1', ['' => $data['texts']['Galatians 1']])));
+        $this->planPsalm1($this->document('Psalm 1 (ESV)', $data['texts']['Psalm 1']));
+        $this->planGalatians1($this->document('Galatians 1 (ESV)', $data['texts']['Galatians 1']));
     }
 
     /**
      * Memorized, after one word that was hard to get right.
+     *
+     * @param  list<Unit>  $psalm
      */
-    private function planPsalm1(Passage $psalm): void
+    private function planPsalm1(array $psalm): void
     {
         $scoffers = ['scoffers' => 'mockers'];
 
@@ -227,18 +256,18 @@ class DemoSeeder extends Seeder
         $this->take($psalm, 67, [...$scoffers, 'meditates' => 'thinks', 'yields' => 'bears', 'wither' => 'fade', 'drives' => 'blows', 'congregation' => 'assembly']);
         $this->take($psalm, 63, [...$scoffers, 'yields' => 'bears', 'drives' => 'blows', 'congregation' => 'assembly']);
         $this->take($psalm, 56, [...$scoffers, 'congregation' => 'assembly']);
-        $this->take($psalm, 44, $scoffers);
-        $this->take($psalm, 26, $scoffers);
-        $this->take($psalm, 9);
-        // Due today as a whole. Its verses aren't, so it's listed only once.
-        $this->due(0, $psalm);
-        $this->due(4, ...$psalm->units);
+        $this->take($psalm, 50, $scoffers);
+        $this->take($psalm, 40, $scoffers);
+        $this->take($psalm, 25);
+        $this->due(0, ...$psalm);
     }
 
     /**
      * Still being learned: a little further each time, then fewer mistakes.
+     *
+     * @param  list<Unit>  $galatians
      */
-    private function planGalatians1(Passage $galatians): void
+    private function planGalatians1(array $galatians): void
     {
         $mistakes = [
             'accursed' => 'cursed',
@@ -262,27 +291,28 @@ class DemoSeeder extends Seeder
         $this->take($galatians, 12, array_slice($mistakes, 0, 4));
         $this->take($galatians, 7, array_slice($mistakes, 0, 3));
         $this->take($galatians, 2, array_slice($mistakes, 0, 2));
-        $this->due(2, $galatians, ...$galatians->units);
+        $this->due(2, ...$galatians);
     }
 
     /**
      * Plan a recitation. They're recorded later, oldest first, as history and
      * schedules depend on the order.
      *
-     * @param  array<string, string>  $swaps  What was said in place of what's written.
+     * @param  list<Unit>  $units  Verses from one chapter, or cards from one section.
+     * @param  array<string, string|array{0: string, 1: string}>  $swaps  What was said in place of what's written. With a note, the swap keeps the meaning and isn't counted.
      * @param  int|null  $words  How many words were said before stopping.
      * @param  int|null  $skip  Which verse was skipped, from 1.
      * @param  string|null  $hintAfter  What had been said when a hint was used.
      */
-    private function take(Unit|Passage $item, int $daysAgo, array $swaps = [], ?int $words = null, ?int $skip = null, ?string $hintAfter = null): void
+    private function take(array $units, int $daysAgo, array $swaps = [], ?int $words = null, ?int $skip = null, ?string $hintAfter = null): void
     {
-        $this->takes[] = compact('item', 'daysAgo', 'swaps', 'words', 'skip', 'hintAfter');
+        $this->takes[] = compact('units', 'daysAgo', 'swaps', 'words', 'skip', 'hintAfter');
     }
 
-    private function due(int $days, Unit|Passage ...$items): void
+    private function due(int $days, Unit ...$units): void
     {
-        foreach ($items as $item) {
-            $this->dueIn[$this->key($item->getMorphClass(), $item->id)] = $days;
+        foreach ($units as $unit) {
+            $this->dueIn[$unit->id] = $days;
         }
     }
 
@@ -315,57 +345,156 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * @param  array{item: Unit|Passage, daysAgo: int, swaps: array<string, string>, words: int|null, skip: int|null, hintAfter: string|null}  $take
+     * @param  array{units: list<Unit>, daysAgo: int, swaps: array<string, string|array{0: string, 1: string}>, words: int|null, skip: int|null, hintAfter: string|null}  $take
      */
     private function recite(array $take): RecitationSession
     {
-        $item = $take['item'];
-        $session = app(StartRecitation::class)(
-            $this->user,
-            $item instanceof Passage ? $item->id : null,
-            $item instanceof Unit ? [$item->id] : [],
-            null,
-        )->refresh();
+        $session = app(StartRecitation::class)($this->user, array_map(fn (Unit $unit) => $unit->id, $take['units']))->refresh();
+        $units = $session->units();
+        $texts = array_values(app(UnitText::class)->forUnits($units));
+        $verdicts = $this->verdicts($texts, $take);
+        $said = implode(' ', array_filter(array_map(fn (Verdict $verdict) => $verdict->said, $verdicts)));
 
-        $said = $this->said($take, $session);
+        $this->judge->push($verdicts);
+
+        if (RecitationPrompts::cards($units) !== []) {
+            $session->update(['answers' => array_map(fn (Verdict $verdict) => ['text' => $verdict->said, 'seconds' => $this->seconds($verdict->said)], $verdicts)]);
+
+            return $this->engine->finishAnswers($session, count($units));
+        }
 
         if ($take['hintAfter'] !== null) {
             $this->engine->live($session, $this->upTo($said, $take['hintAfter']));
             $this->engine->hint($session, null);
         }
 
-        $this->transcriber->push($said, round(str_word_count($said) / self::WORDS_PER_SECOND, 1));
+        $this->transcriber->push($said, $this->seconds($said));
 
         // The fake transcriber never reads the file.
         return $this->engine->finish($session, new File(__FILE__));
     }
 
     /**
-     * @param  array{item: Unit|Passage, daysAgo: int, swaps: array<string, string>, words: int|null, skip: int|null, hintAfter: string|null}  $take
+     * What Claude would say about each verse or card.
+     *
+     * @param  list<string>  $texts
+     * @param  array{units: list<Unit>, daysAgo: int, swaps: array<string, string|array{0: string, 1: string}>, words: int|null, skip: int|null, hintAfter: string|null}  $take
+     * @return list<Verdict>
      */
-    private function said(array $take, RecitationSession $session): string
+    private function verdicts(array $texts, array $take): array
     {
-        $units = $session->units();
-        $texts = app(UnitText::class)->forUnits($units);
-        $lines = array_map(fn (Unit $unit) => $texts[$unit->id], $units);
-        $written = implode(' ', $lines);
-
         // A typo here would quietly remove a mistake the demo relies on.
-        foreach (array_keys($take['swaps']) as $text) {
-            if (! str_contains($written, $text)) {
-                throw new LogicException("“{$text}” isn’t in “{$written}”");
+        foreach (array_keys($take['swaps']) as $written) {
+            if (! str_contains(implode(' ', $texts), $written)) {
+                throw new LogicException("“{$written}” isn’t in the text.");
             }
         }
 
-        if ($take['skip'] !== null) {
-            unset($lines[$take['skip'] - 1]);
+        $wordsLeft = $take['words'] ?? PHP_INT_MAX;
+        $verdicts = [];
+
+        foreach ($texts as $index => $text) {
+            $words = explode(' ', $text);
+
+            if ($take['skip'] === $index + 1 || $wordsLeft <= 0) {
+                $verdicts[] = new Verdict(0, '', 'Not said.', [new Note(NoteKind::Missed, $text, $text, '', true, 'This verse was left out.')]);
+
+                continue;
+            }
+
+            if ($wordsLeft < count($words)) {
+                $said = implode(' ', array_slice($words, 0, $wordsLeft));
+                $rest = implode(' ', array_slice($words, $wordsLeft));
+                $score = (int) floor($wordsLeft / count($words) * 100);
+                $wordsLeft = 0;
+
+                $verdicts[] = new Verdict($score, $said, 'Stopped partway through.', [new Note(NoteKind::Missed, $rest, $rest, '', true, 'The rest wasn’t said.')]);
+
+                continue;
+            }
+
+            $wordsLeft -= count($words);
+            $notes = [];
+            $replacements = [];
+
+            foreach ($take['swaps'] as $written => $swap) {
+                if (! str_contains($text, $written)) {
+                    continue;
+                }
+
+                [$instead, $note] = is_array($swap) ? $swap : [$swap, null];
+                $notes[] = new Note(
+                    $instead === '' ? NoteKind::Missed : NoteKind::Changed,
+                    $written,
+                    self::context($text, $written),
+                    $instead,
+                    $note === null,
+                    $note ?? self::noteFor($written, $instead),
+                );
+                $replacements[$written] = $instead;
+            }
+
+            $counted = count(array_filter($notes, fn (Note $note) => $note->counts));
+            $score = 100 - self::SWAP_COST * $counted;
+
+            $said = (string) preg_replace('/\s+/', ' ', strtr($text, $replacements));
+
+            $verdicts[] = new Verdict($score, $said, match (true) {
+                $notes === [] => 'Word for word.',
+                $counted === 0 => 'Every word, in your own phrasing here and there.',
+                $counted === 1 => 'One word swapped; the meaning held.',
+                default => "{$counted} words swapped; the meaning held.",
+            }, $notes);
         }
 
-        $said = strtr(implode(' ', $lines), $take['swaps']);
+        return $verdicts;
+    }
 
-        return $take['words'] === null
-            ? $said
-            : implode(' ', array_slice(explode(' ', $said), 0, $take['words']));
+    /**
+     * What Claude might say about a word or phrase said differently.
+     */
+    private static function noteFor(string $written, string $said): string
+    {
+        if ($said === '') {
+            return 'Left out.';
+        }
+
+        $writtenWords = explode(' ', mb_strtolower($written));
+        $saidWords = explode(' ', mb_strtolower($said));
+
+        return match (true) {
+            array_diff($saidWords, $writtenWords) === [] => 'A word or two left out here.',
+            count($writtenWords) === 1 && count($saidWords) === 1 => 'Not quite the same meaning.',
+            default => 'Not quite the words of the text.',
+        };
+    }
+
+    /**
+     * The fewest words around a phrase that appear only once in the text,
+     * with a little either side, so the marks land in the right place.
+     */
+    private static function context(string $text, string $phrase): string
+    {
+        $at = (int) strpos($text, $phrase);
+        $before = substr($text, 0, $at);
+        $after = substr($text, $at + strlen($phrase));
+
+        for ($words = 2; $words < 20; $words++) {
+            preg_match('/(?:\S+\s+){0,'.$words.'}$/u', $before, $start);
+            preg_match('/^(?:\s*\S+){0,'.$words.'}/u', $after, $end);
+            $context = trim(($start[0] ?? '').$phrase.($end[0] ?? ''));
+
+            if (substr_count($text, $context) === 1) {
+                return $context;
+            }
+        }
+
+        return $phrase;
+    }
+
+    private function seconds(string $said): float
+    {
+        return round(max(1, str_word_count($said)) / self::WORDS_PER_SECOND, 1);
     }
 
     private function upTo(string $said, string $phrase): string
@@ -382,8 +511,8 @@ class DemoSeeder extends Seeder
     /**
      * Choose what's due today and in the days ahead, so the demo always opens
      * on the same list. Each schedule is changed as a whole, so it still makes
-     * sense the next time the item is recited. Anything else that would be
-     * overdue is spread over the next week.
+     * sense the next time it's recited. Anything else that would be overdue is
+     * spread over the next week.
      */
     private function setDueDates(): void
     {
@@ -391,7 +520,7 @@ class DemoSeeder extends Seeder
         $spread = 0;
 
         foreach (ReviewState::where('user_id', $this->user->id)->orderBy('id')->get() as $state) {
-            $days = $this->dueIn[$this->key($state->reviewable_type, $state->reviewable_id)] ?? null;
+            $days = $this->dueIn[$state->reviewable_id] ?? null;
 
             if ($days === null && $state->due_on > $today->date) {
                 continue;
@@ -401,7 +530,7 @@ class DemoSeeder extends Seeder
             $interval = (int) CarbonImmutable::parse($state->last_reviewed_on)->diffInDays(CarbonImmutable::parse($due));
 
             if ($interval < 1) {
-                throw new LogicException('An item can’t be due on the day it was last recited.');
+                throw new LogicException('A verse or card can’t be due on the day it was last recited.');
             }
 
             // FSRS's stability is the interval at which 90% is remembered,
@@ -410,52 +539,32 @@ class DemoSeeder extends Seeder
         }
     }
 
-    private function key(string $type, int $id): string
-    {
-        return "{$type}:{$id}";
-    }
-
     private function daysFrom(PracticeDay $day, int $days): PracticeDay
     {
         return PracticeDay::of(CarbonImmutable::parse($day->date)->addDays($days)->toDateString(), $day->timezone);
     }
 
-    /**
-     * Reciting all of a text that has one section.
-     */
-    private function whole(Document $document): Passage
+    private function starter(StarterText $text): Document
     {
-        return Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
+        return app(CreateDocument::class)($this->user, $text->title(), $text->sections());
     }
 
     /**
-     * @param  array<string, array<int|string, string>>  $sections  Each section's texts, by prompt if they have one.
+     * A text with one section, a verse to each card, with its reference as the prompt.
+     *
+     * @param  array<string, string>  $verses  The text of each verse, by reference.
+     * @return list<Unit>
      */
-    private function document(string $title, array $sections): Document
+    private function document(string $title, array $verses): array
     {
-        $data = [];
+        $units = [];
 
-        foreach ($sections as $name => $texts) {
-            $units = [];
-
-            foreach ($texts as $prompt => $text) {
-                $units[] = ['prompt' => is_string($prompt) ? $prompt : null, 'recitation_text' => $text];
-            }
-
-            $data[] = ['title' => $name === '' ? null : $name, 'units' => $units];
+        foreach ($verses as $reference => $text) {
+            $units[] = ['prompt' => $reference, 'recitation_text' => $text];
         }
 
-        return app(CreateDocument::class)($this->user, $title, $data);
-    }
+        $document = app(CreateDocument::class)($this->user, $title, [['title' => null, 'units' => $units]]);
 
-    /**
-     * @param  list<Unit|Passage|Document>  $items
-     */
-    private function collection(string $name, Strictness $strictness, int $threshold, array $items): void
-    {
-        app(CollectionItems::class)->add(
-            $this->user->collections()->create(compact('name', 'strictness', 'threshold')),
-            $items,
-        );
+        return array_values($document->units()->orderBy('position')->get()->all());
     }
 }

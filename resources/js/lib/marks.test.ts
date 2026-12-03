@@ -1,268 +1,229 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { corrections, tally, toMarks, whatWasSaid } from './marks';
-import type { DiffWord } from './marks';
+import { locate, tally, toMarks, whatWasSaid } from './marks';
+import type { Note } from './marks';
 
-let next = 0;
+const john = 'For God so loved the world, that he gave his only begotten Son.';
 
-function word(
-    status: DiffWord['status'],
-    target: string | null,
-    spoken: string | null,
-    counts = status !== 'correct',
-    forgiveness: string | null = null,
-): DiffWord {
+function note(overrides: Partial<Note>): Note {
     return {
-        status,
-        target_index: target === null ? null : next++,
-        target,
-        spoken,
-        counts,
-        forgiveness,
+        kind: 'changed',
+        reference: '',
+        context: '',
+        said: '',
+        counts: true,
+        note: '',
+        ...overrides,
     };
 }
 
-const right = (text: string) => word('correct', text, text);
-const missed = (text: string) => word('missing', text, null);
-
-// In the order the grader returns them, with target indexes from 0.
-function marksOf(build: () => DiffWord[], reworded?: Array<[number, number]>) {
-    next = 0;
-    const words = build();
-    const marks = toMarks(words, reworded);
-
-    // Every error that counts must be in a mark the user can see.
-    expect(marks.reduce((total, mark) => total + mark.errors, 0)).toBe(
-        words.filter((item) => item.counts).length,
-    );
-    expect(
-        marks.filter((mark) => mark.kind === 'correct' && mark.errors > 0),
-    ).toEqual([]);
-
-    return marks;
+function rebuilt(text: string, notes: Note[], hinted: string[] = []) {
+    return toMarks(text, notes, hinted)
+        .marks.map((mark) => mark.text)
+        .join('');
 }
 
 describe('toMarks', () => {
-    it('keeps the text as written, with what was said beside it', () => {
-        const marks = marksOf(() => [
-            right('in'),
-            word('substituted', 'mine', 'my'),
-            right('heart'),
-        ]);
+    it('always reads as the text', () => {
+        const notes = [
+            note({
+                reference: 'Son',
+                context: 'begotten Son',
+                said: 'sun',
+                counts: false,
+            }),
+            note({
+                kind: 'missed',
+                reference: 'only',
+                context: 'his only begotten',
+            }),
+            note({
+                kind: 'added',
+                reference: 'world,',
+                context: 'the world, that',
+                said: 'and all',
+            }),
+        ];
 
-        expect(marks[1]).toEqual({
-            kind: 'changed',
-            text: 'mine',
-            said: 'my',
-            errors: 1,
-        });
+        expect(rebuilt(john, notes, ['gave'])).toBe(john);
     });
 
-    it('joins words missed in a row, and words added in a row', () => {
-        const marks = marksOf(() => [
-            missed('again'),
-            missed('I'),
-            missed('say'),
-            word('inserted', null, 'very'),
-            word('inserted', null, 'much'),
+    it('marks each kind of note', () => {
+        const { marks } = toMarks(john, [
+            note({ reference: 'loved', context: 'so loved the', said: 'love' }),
+            note({
+                kind: 'missed',
+                reference: 'only',
+                context: 'his only begotten',
+            }),
+            note({
+                reference: 'Son',
+                context: 'Son',
+                said: 'sun',
+                counts: false,
+            }),
+            note({
+                kind: 'added',
+                reference: 'world,',
+                context: 'world,',
+                said: 'whole',
+            }),
         ]);
 
-        expect(marks.map(({ kind, text, said }) => [kind, text, said])).toEqual(
-            [
-                ['missed', 'again I say', null],
-                ['added', '', 'very much'],
-            ],
-        );
+        expect(marks.filter((mark) => mark.kind !== 'text')).toEqual([
+            { kind: 'changed', text: 'loved', said: 'love', note: null },
+            { kind: 'added', text: '', said: 'whole', note: null },
+            { kind: 'missed', text: 'only', said: null, note: null },
+            { kind: 'allowed', text: 'Son', said: 'sun', note: null },
+        ]);
     });
 
-    it('marks "cannot" when only "can" was said', () => {
-        const marks = marksOf(() => [
-            word('correct', 'cannot', 'can'),
-            word('missing', '', null),
-            right('serve'),
+    it('uses the context to find a word that appears more than once', () => {
+        const text = 'the LORD is my shepherd; the LORD is good';
+        const { marks } = toMarks(text, [
+            note({
+                reference: 'the LORD',
+                context: 'the LORD is good',
+                said: 'god',
+            }),
+        ]);
+
+        const index = marks.findIndex((mark) => mark.kind === 'changed');
+
+        expect(
+            marks
+                .slice(0, index)
+                .map((mark) => mark.text)
+                .join(''),
+        ).toBe('the LORD is my shepherd; ');
+    });
+
+    it('finds words despite small differences in case, quotes and punctuation', () => {
+        expect(
+            locate('Man’s chief end is to glorify God', {
+                kind: 'changed',
+                reference: "man's chief end",
+                context: "man's chief end",
+            }),
+        ).toEqual({ start: 0, end: 15 });
+    });
+
+    it('puts an addition at the start when it came first', () => {
+        const { marks } = toMarks(john, [
+            note({
+                kind: 'added',
+                reference: '',
+                said: 'John 3:16',
+                counts: false,
+            }),
         ]);
 
         expect(marks[0]).toMatchObject({
-            kind: 'changed',
-            text: 'cannot',
-            said: 'can',
+            kind: 'allowed',
+            text: '',
+            said: 'John 3:16',
         });
     });
 
-    it('marks "can" when "can\'t" was said', () => {
-        const marks = marksOf(() => [
-            word('correct', 'can', "can't"),
-            word('inserted', null, ''),
-            right('serve'),
-        ]);
-
-        expect(marks[0]).toMatchObject({ kind: 'changed', said: "can't" });
-    });
-
-    it('shows "it\'s" as what was said for "it was"', () => {
-        const marks = marksOf(() => [
-            word('correct', 'it', "it's"),
-            word('substituted', 'was', ''),
-        ]);
-
-        expect(marks[1]).toMatchObject({
-            kind: 'changed',
-            text: 'was',
-            said: "it's",
+    it('lists notes it can’t place, so none that count go unseen', () => {
+        const missing = note({
+            reference: 'everlasting',
+            context: 'everlasting',
+            said: 'eternal',
         });
+        const { unplaced } = toMarks(john, [missing]);
+
+        expect(unplaced).toEqual([missing]);
     });
 
-    it('shows both halves of a contraction missed as one word', () => {
-        const marks = marksOf(() => [
-            missed("don't"),
-            word('missing', '', null),
+    it('lists a note that overlaps one already placed', () => {
+        const second = note({
+            kind: 'missed',
+            reference: 'loved the',
+            context: 'loved the',
+        });
+        const { unplaced } = toMarks(john, [
+            note({
+                reference: 'so loved',
+                context: 'so loved',
+                said: 'so much loved',
+            }),
+            second,
+        ]);
+
+        expect(unplaced).toEqual([second]);
+    });
+
+    it('highlights hinted words in order, joining those in a row', () => {
+        const { marks } = toMarks(john, [], ['his', 'only']);
+
+        expect(marks.filter((mark) => mark.kind === 'hinted')).toEqual([
+            { kind: 'hinted', text: 'his only', said: null, note: null },
+        ]);
+    });
+
+    it('doesn’t mark moved verses on the text', () => {
+        const { marks, unplaced } = toMarks(john, [
+            note({
+                kind: 'moved',
+                reference: john,
+                context: john,
+                counts: false,
+            }),
         ]);
 
         expect(marks).toEqual([
-            { kind: 'missed', text: "don't", said: null, errors: 2 },
+            { kind: 'text', text: john, said: null, note: null },
         ]);
-    });
-
-    it('hides restarts and the reference, and softens what is forgiven', () => {
-        const marks = marksOf(() => [
-            word('inserted', null, 'John', false, 'reference'),
-            word('inserted', null, 'For', false, 'restart'),
-            word('missing', 'the', null, false, 'function_word'),
-            right('world'),
-        ]);
-
-        expect(marks.map((mark) => mark.kind)).toEqual(['forgiven', 'correct']);
-    });
-
-    it('shows rewording instead of mistakes where the meaning passed', () => {
-        const marks = marksOf(
-            () => [
-                word('substituted', 'everlasting', 'eternal'),
-                word('inserted', null, 'good'),
-                missed('life'),
-                missed('today'),
-            ],
-            [[0, 2]],
-        );
-
-        expect(marks.map((mark) => mark.kind)).toEqual([
-            'reworded',
-            'reworded',
-            'reworded',
-            'missed',
-        ]);
+        expect(unplaced).toEqual([]);
     });
 });
 
-describe('tally and corrections', () => {
-    const build = () => [
-        right('hid'),
-        right('in'),
-        word('substituted', 'mine', 'my'),
-        right('heart,'),
-        right('that'),
-        missed('not'),
-        word('missing', 'the', null, false, 'function_word'),
-    ];
-
-    it('counts each kind of mark', () => {
-        expect(tally(marksOf(build))).toMatchObject({
+describe('tally', () => {
+    it('counts what took points off separately from what didn’t', () => {
+        expect(
+            tally(
+                [
+                    note({ kind: 'missed' }),
+                    note({ kind: 'changed' }),
+                    note({ kind: 'changed', counts: false }),
+                    note({ kind: 'moved', counts: false }),
+                ],
+                ['the'],
+            ),
+        ).toEqual({
             missed: 1,
             changed: 1,
             added: 0,
-            forgiven: 1,
+            hinted: 1,
+            allowed: 1,
+            moved: 1,
         });
-    });
-
-    it('lists only mistakes, with the words around them', () => {
-        expect(
-            corrections(marksOf(build)).map(({ before, text, after }) => [
-                before,
-                text,
-                after,
-            ]),
-        ).toEqual([
-            ['hid in', 'mine', 'heart, that'],
-            ['heart, that', 'not', 'the'],
-        ]);
     });
 });
 
 describe('whatWasSaid', () => {
-    const everything = () => [
-        word('inserted', null, 'What is it?', false, 'prompt'),
-        word('inserted', null, 'The chief', false, 'restart'),
-        right('The'),
-        word('substituted', 'chief', 'primary'),
-        word('substituted', 'a', 'the', false, 'function_word'),
-        missed('end'),
-        missed('of'),
-        word('hinted', 'man', 'man'),
-        word('inserted', null, 'very'),
-        word('inserted', null, 'much'),
-        word('missing', 'and', null, false, 'function_word'),
-        word('correct', 'cannot', 'can'),
-        word('missing', '', null),
-    ];
-
-    it('never leaves out a word, whatever its grade', () => {
-        for (const reworded of [[], [[0, 99]]] as Array<
-            Array<[number, number]>
-        >) {
-            next = 0;
-            const words = everything();
-
-            expect(
-                whatWasSaid(words, reworded)
-                    .map(({ text }) => text)
-                    .filter(Boolean)
-                    .join(' '),
-            ).toBe(
-                words
-                    .map(({ spoken }) => spoken)
-                    .filter(Boolean)
-                    .join(' '),
-            );
-        }
-    });
-
-    it('shows what differed, and one gap for words left out in a row', () => {
-        next = 0;
-
-        expect(whatWasSaid(everything())).toEqual([
-            { kind: 'ignored', text: 'What is it? The chief' },
-            { kind: 'same', text: 'The' },
-            { kind: 'different', text: 'primary' },
-            { kind: 'ignored', text: 'the' },
-            { kind: 'gap', text: '' },
-            { kind: 'hinted', text: 'man' },
-            { kind: 'different', text: 'very much' },
-            { kind: 'same', text: 'can' },
-            { kind: 'gap', text: '' },
+    it('never drops a word', () => {
+        const said =
+            'for god so love the world that he gave his only begotten sun';
+        const heard = whatWasSaid(said, [
+            note({ said: 'love' }),
+            note({ said: 'sun', counts: false }),
+            note({ said: 'not said at all' }),
         ]);
+
+        expect(heard.map((part) => part.text).join('')).toBe(said);
     });
 
-    it('shows rewording without gaps where all the meaning was kept', () => {
-        next = 0;
-        const words = [
-            word('substituted', 'Man’s', 'The'),
-            word('inserted', null, 'primary'),
-            missed('chief'),
-            right('end'),
-        ];
-
-        expect(whatWasSaid(words, [[0, 3]])).toEqual([
-            { kind: 'reworded', text: 'The primary' },
-            { kind: 'same', text: 'end' },
+    it('marks only what counted', () => {
+        const heard = whatWasSaid('so love the world', [
+            note({ said: 'love' }),
+            note({ said: 'world', counts: false }),
         ]);
-    });
 
-    it('is empty when nothing was said', () => {
-        next = 0;
-
-        expect(
-            whatWasSaid([missed('For'), missed('God')]).filter(
-                ({ text }) => text,
-            ),
-        ).toEqual([]);
+        expect(heard).toEqual([
+            { text: 'so ', different: false },
+            { text: 'love', different: true },
+            { text: ' the world', different: false },
+        ]);
     });
 });

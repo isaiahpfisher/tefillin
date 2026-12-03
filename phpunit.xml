@@ -43,7 +43,8 @@
         <env name="ESV_ENABLED" value="true" force="true"/>
         <server name="ESV_ENABLED" value="true" force="true"/>
         <env name="ESV_CACHE_STORE" value="array" force="true"/>
-        <env name="MEANING_DRIVER" value="fake" force="true"/>
+        <env name="CLAUDE_DRIVER" value="fake" force="true"/>
+        <server name="CLAUDE_DRIVER" value="fake" force="true"/>
         <server name="ESV_CACHE_STORE" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false" force="true"/>
         <server name="PULSE_ENABLED" value="false" force="true"/>

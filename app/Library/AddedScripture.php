@@ -2,22 +2,19 @@
 
 namespace App\Library;
 
-use App\Models\Passage;
 use App\Models\Unit;
 
 /**
- * What an AddScripture call touched, and how much of it was new.
+ * What adding scripture did, so the user can be told and taken there.
  */
 final readonly class AddedScripture
 {
     /**
-     * @param  list<Unit>  $units
-     * @param  list<Passage>  $passages
+     * @param  list<Unit>  $units  Every verse asked for, new or not.
+     * @param  int  $newUnits  How many weren't in the library before.
      */
     public function __construct(
         public array $units,
-        public array $passages,
         public int $newUnits,
-        public int $newPassages,
     ) {}
 }

@@ -2,7 +2,6 @@
 
 use App\Bible\Book;
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\Section;
 use App\Models\Translation;
 use App\Models\Unit;
@@ -61,37 +60,10 @@ test('a document lists its units in section then unit order', function () {
         ->and($document->units->pluck('user_id')->unique()->all())->toBe([$document->user_id]);
 });
 
-test('a passage keeps its units in order and labels itself', function () {
-    $user = User::factory()->create();
-    $kjv = Translation::factory()->create();
-    $passage = Passage::factory()->for($user)->for($kjv)->create(['book' => Book::Psalms, 'chapter' => 23, 'start_verse' => 1, 'end_verse' => 3]);
-
-    foreach ([3, 1, 2] as $verse) {
-        $passage->units()->attach(
-            Unit::factory()->scripture(Book::Psalms, 23, $verse, $kjv)->for($user)->create(),
-            ['position' => $verse],
-        );
-    }
-
-    expect($passage->units->pluck('verse')->all())->toBe([1, 2, 3])
-        ->and($passage->label())->toBe('Psalm 23:1–3');
-});
-
-test('a unit can belong to several passages', function () {
-    $unit = Unit::factory()->scripture(Book::Romans, 8, 28)->create();
-
-    $unit->passages()->attach(Passage::factory()->create(['user_id' => $unit->user_id, 'start_verse' => 28]), ['position' => 1]);
-    $unit->passages()->attach(Passage::factory()->create(['user_id' => $unit->user_id, 'start_verse' => 26]), ['position' => 3]);
-
-    expect($unit->passages)->toHaveCount(2);
-});
-
 test('deleting an account deletes all of its library data', function () {
     $user = User::factory()->create();
     $kjv = Translation::factory()->create();
-    $verse = Unit::factory()->scripture(Book::John, 3, 16, $kjv)->for($user)->create();
-    $passage = Passage::factory()->for($user)->for($kjv)->create();
-    $passage->units()->attach($verse, ['position' => 1]);
+    Unit::factory()->scripture(Book::John, 3, 16, $kjv)->for($user)->create();
     $section = Section::factory()->for(Document::factory()->for($user))->create();
     Unit::factory()->for($section)->create();
 
@@ -100,9 +72,7 @@ test('deleting an account deletes all of its library data', function () {
     $user->delete();
 
     expect(Unit::pluck('id')->all())->toBe([$other->id])
-        ->and(Passage::count())->toBe(0)
         ->and(Document::count())->toBe(0)
         ->and(Section::count())->toBe(0)
-        ->and(DB::table('passage_unit')->count())->toBe(0)
         ->and(Translation::count())->toBeGreaterThan(0);
 });

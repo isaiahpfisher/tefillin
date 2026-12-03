@@ -2,12 +2,10 @@
 
 use App\Bible\Book;
 use App\Enums\Grade;
-use App\Enums\Strictness;
-use App\Library\AddScripture;
-use App\Library\LibraryItems;
 use App\Models\Attempt;
-use App\Models\Passage;
+use App\Models\Document;
 use App\Models\ReviewState;
+use App\Models\Section;
 use App\Models\Translation;
 use App\Models\Unit;
 use App\Models\User;
@@ -26,33 +24,35 @@ beforeEach(function () {
 });
 
 /**
- * @param  list<array<string, mixed>>  $words
+ * @param  list<array<string, mixed>>  $notes
  */
-function recordAttempt(Unit|Passage $item, string $on, array $overrides = [], array $words = []): Attempt
+function recordAttempt(Unit $item, string $on, array $overrides = [], array $notes = []): Attempt
 {
     return $item->attempts()->create([
         'user_id' => $item->user_id,
         'translation_id' => $item->translation_id,
-        'strictness' => Strictness::Standard,
-        'threshold' => 95,
+        'threshold' => 85,
         'accuracy' => 100.0,
         'grade' => Grade::Easy,
-        'errors' => 0,
-        'target_words' => 3,
-        // Only the recitation itself has a transcript, not each verse within it.
-        'transcript' => isset($overrides['parent_attempt_id']) ? null : 'what was said',
-        'word_diffs' => $words,
+        'transcript' => 'what was said',
+        'target_text' => 'For God so loved the world',
+        'summary' => 'Word for word.',
+        'notes' => $notes,
+        'hinted' => [],
         'practiced_on' => $on,
         ...$overrides,
     ]);
 }
 
-function diffWord(string $status, string $target, ?string $spoken = null, bool $counts = true): array
+/**
+ * @return array{kind: string, reference: string, context: string, said: string, counts: bool, note: string}
+ */
+function note(string $kind, string $reference, string $said = '', bool $counts = true): array
 {
-    return ['status' => $status, 'target_index' => 0, 'target' => $target, 'spoken' => $spoken, 'counts' => $counts, 'forgiveness' => null];
+    return ['kind' => $kind, 'reference' => $reference, 'context' => $reference, 'said' => $said, 'counts' => $counts, 'note' => ''];
 }
 
-function scheduled(Unit|Passage $item, string $dueOn, int $interval = 1): void
+function scheduled(Unit $item, string $dueOn, int $interval = 1): void
 {
     $item->reviewState()->save(new ReviewState([
         'user_id' => $item->user_id,
@@ -84,7 +84,14 @@ test('a new user has an empty but working page', function () {
         ->and($props['total_units'])->toBe(1)
         ->and($props['streak'])->toBe(0)
         ->and($props['recent'])->toBe([])
-        ->and($props['week'])->toHaveCount(7);
+        ->and($props['week'])->toHaveCount(7)
+        ->and($props['words'])->toBe(0)
+        ->and($props['longest_streak'])->toBe(0)
+        ->and($props['new'])->toBe(1)
+        ->and($props['box'])->toHaveCount(1)
+        ->and($props['improved'])->toBe([])
+        ->and($props['trouble'])->toBe([])
+        ->and(collect($props['milestones'])->every(fn (array $milestone) => $milestone['current'] < $milestone['target']))->toBeTrue();
 });
 
 test('memorized means an interval over 21 days, among active units', function () {
@@ -124,8 +131,8 @@ test('the streak uses the practice day, which rolls over at 4 AM', function () {
 test('reviews this week put overdue items today and leave out what is later', function () {
     scheduled($this->verse, '2026-11-01');
 
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id]);
-    scheduled($passage, '2026-11-11');
+    $today = Unit::factory()->scripture(Book::John, 3, 20, $this->kjv)->for($this->user)->create();
+    scheduled($today, '2026-11-11');
 
     $tomorrow = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
     scheduled($tomorrow, '2026-11-12');
@@ -144,11 +151,10 @@ test('reviews this week put overdue items today and leave out what is later', fu
         ->and(array_sum(array_column($week, 'count')))->toBe(3);
 });
 
-test('the calendar covers whole weeks, and a passage counts once', function () {
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id]);
-    $parent = recordAttempt($passage, '2026-11-11');
-    recordAttempt($this->verse, '2026-11-11', ['parent_attempt_id' => $parent->id]);
+test('the calendar covers whole weeks, counting each verse or card recited', function () {
+    $next = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
     recordAttempt($this->verse, '2026-11-11');
+    recordAttempt($next, '2026-11-11');
     recordAttempt($this->verse, '2026-11-10');
 
     $days = collect(progressProps()['calendar'])->keyBy('date');
@@ -161,57 +167,33 @@ test('the calendar covers whole weeks, and a passage counts once', function () {
         ->and($days['2026-11-14']['count'])->toBeNull();
 });
 
-test('deleting a passage does not turn its shared verses into recitations', function () {
-    [$first, $second] = app(AddScripture::class)($this->user, $this->kjv, 'John 3:16-17; John 3:16-18')->passages;
-    $parent = recordAttempt($first, '2026-11-11');
+test('a card retired by an edit keeps its place in the calendar but not in the totals', function () {
+    $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
+    $card = Unit::factory()->for(Section::factory()->for($document))->for($this->user)->create(['prompt' => 'What is the chief end of man?']);
+    recordAttempt($card, '2026-11-11');
+    scheduled($card, '2027-01-01', 90);
+    $card->forceFill(['archived_at' => now()])->save();
 
-    foreach ($first->units as $unit) {
-        recordAttempt($unit, '2026-11-11', ['parent_attempt_id' => $parent->id]);
-    }
-
-    app(LibraryItems::class)->delete($first);
     $props = progressProps();
 
-    // The verses keep their history, and the day still counts as practiced.
-    expect($second->units()->first()?->attempts()->count())->toBe(1)
-        ->and($props['recent'])->toBe([])
-        ->and(collect($props['calendar'])->firstWhere('date', '2026-11-11')['count'])->toBe(1);
+    expect($props['total_units'])->toBe(1)
+        ->and($props['memorized'])->toBe(0)
+        ->and(collect($props['calendar'])->firstWhere('date', '2026-11-11')['count'])->toBe(1)
+        ->and($props['recent'][0]['label'])->toBe('What is the chief end of man?');
 });
 
-test('a word in two verses counts once per recitation of their passage', function () {
-    $passage = app(AddScripture::class)($this->user, $this->kjv, 'Ps 121:1-2')->passages[0];
-
-    foreach (['2026-11-10', '2026-11-11'] as $day) {
-        $parent = recordAttempt($passage, $day);
-
-        foreach ($passage->units as $unit) {
-            recordAttempt($unit, $day, ['parent_attempt_id' => $parent->id], [
-                diffWord('correct', 'my', 'my', false),
-                diffWord('substituted', 'cometh', 'comes'),
-            ]);
-        }
-    }
-
-    $this->get(route('history.passage', $passage))->assertInertia(fn (Assert $page) => $page
-        ->has('trouble_words', 1)
-        ->where('trouble_words.0.word', 'cometh')
-        ->where('trouble_words.0.said', 'comes')
-        ->where('trouble_words.0.attempts', 2));
-});
-
-test('recent recitations are newest first, without a passage\'s verses', function () {
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id]);
+test('recent recitations are newest first, with every verse', function () {
+    $next = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
     recordAttempt($this->verse, '2026-11-10');
-    $parent = recordAttempt($passage, '2026-11-11');
-    recordAttempt($this->verse, '2026-11-11', ['parent_attempt_id' => $parent->id]);
+    recordAttempt($this->verse, '2026-11-11', ['accuracy' => 80.04, 'grade' => Grade::Again]);
+    recordAttempt($next, '2026-11-11');
 
     $recent = progressProps()['recent'];
 
-    expect($recent)->toHaveCount(2)
-        ->and($recent[0]['kind'])->toBe('passage')
-        ->and($recent[0]['label'])->toBe('Romans 8:28–39')
-        ->and($recent[1]['label'])->toBe('John 3:16')
-        ->and($recent[1]['item_id'])->toBe($this->verse->id);
+    expect($recent)->toHaveCount(3)
+        ->and(array_column($recent, 'label'))->toBe(['John 3:17', 'John 3:16', 'John 3:16'])
+        ->and($recent[1])->toMatchArray(['item_id' => $this->verse->id, 'practiced_on' => '2026-11-11', 'accuracy' => 80, 'grade' => 'again'])
+        ->and($recent[2]['practiced_on'])->toBe('2026-11-10');
 });
 
 test('another user\'s progress is not counted', function () {
@@ -228,21 +210,161 @@ test('another user\'s progress is not counted', function () {
         ->and($props['week'][0]['count'])->toBe(0);
 });
 
-test('a verse history shows attempts, newest first, and how to recite it', function () {
-    recordAttempt($this->verse, '2026-11-10', ['accuracy' => 80.0, 'grade' => Grade::Again, 'errors' => 2, 'transcript' => 'what was said']);
+test('words memorized come from the latest recitation of each memorized verse', function () {
+    recordAttempt($this->verse, '2026-11-01', ['target_text' => 'For God']);
+    recordAttempt($this->verse, '2026-11-10');
+    scheduled($this->verse, '2027-01-01', 30);
+
+    // ESV attempts keep no text, so what was said stands in.
+    $esv = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
+    recordAttempt($esv, '2026-11-10', ['target_text' => null, 'transcript' => 'for God sent not his Son']);
+    scheduled($esv, '2027-01-01', 30);
+
+    $learning = Unit::factory()->scripture(Book::John, 3, 18, $this->kjv)->for($this->user)->create();
+    recordAttempt($learning, '2026-11-10');
+    scheduled($learning, '2026-11-12', 2);
+
+    $props = progressProps();
+
+    expect($props['words'])->toBe(6 + 6)
+        ->and($props['memorized'])->toBe(2)
+        ->and($props['learning'])->toBe(1)
+        ->and($props['new'])->toBe(0);
+});
+
+test('the longest streak is kept after a streak breaks', function () {
+    foreach (['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-11'] as $day) {
+        recordAttempt($this->verse, $day);
+    }
+
+    $props = progressProps();
+
+    expect($props['streak'])->toBe(1)
+        ->and($props['longest_streak'])->toBe(4)
+        ->and(collect($props['milestones'])->firstWhere('key', 'week-streak'))->toMatchArray(['current' => 4, 'target' => 7]);
+});
+
+test('milestones are earned as their targets are reached', function () {
+    recordAttempt($this->verse, '2026-11-11', ['accuracy' => 100.0]);
+    recordAttempt($this->verse, '2026-11-10', ['accuracy' => 90.0]);
+    scheduled($this->verse, '2027-01-01', 30);
+
+    $milestones = collect(progressProps()['milestones'])->keyBy('key');
+    $earned = $milestones->filter(fn (array $milestone) => $milestone['current'] >= $milestone['target'])->keys()->all();
+
+    // John 3:16 is the whole of what's in the library of John 3.
+    expect($earned)->toBe(['first-recitation', 'perfect', 'first-memorized', 'whole'])
+        ->and($milestones['first-recitation']['current'])->toBe(2)
+        ->and($milestones['ten-memorized'])->toMatchArray(['current' => 1, 'target' => 10]);
+});
+
+test('the memory box shows each chapter and text, one cell per verse or card in order', function () {
+    scheduled($this->verse, '2027-01-01', 30);
+    Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
+    $psalm = Unit::factory()->scripture(Book::Psalms, 23, 1, $this->kjv)->for($this->user)->create();
+    scheduled($psalm, '2026-11-12', 2);
+
+    $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
+    $section = Section::factory()->for($document)->create();
+    $first = Unit::factory()->for($section)->for($this->user)->create(['position' => 1]);
+    Unit::factory()->for($section)->for($this->user)->create(['position' => 2]);
+    scheduled($first, '2026-11-12', 2);
+
+    expect(progressProps()['box'])->toBe([
+        ['label' => 'Psalm 23:1', 'detail' => 'KJV', 'url' => route('library.chapter', ['KJV', Book::Psalms->value, 23]), 'cells' => ['learning']],
+        ['label' => 'John 3:16–17', 'detail' => 'KJV', 'url' => route('library.chapter', ['KJV', Book::John->value, 3]), 'cells' => ['memorized', 'new']],
+        ['label' => 'Catechism', 'detail' => '2 cards', 'url' => route('documents.show', $document), 'cells' => ['learning', 'new']],
+    ]);
+});
+
+test('weekly scores average each week, oldest first, and leave quiet weeks empty', function () {
+    recordAttempt($this->verse, '2026-11-11', ['accuracy' => 90.0]);
+    recordAttempt($this->verse, '2026-11-08', ['accuracy' => 100.0]);
+    recordAttempt($this->verse, '2026-10-30', ['accuracy' => 70.0]);
+
+    $weeks = progressProps()['weekly_scores'];
+
+    expect($weeks)->toHaveCount(12)
+        ->and($weeks[11])->toBe(['week' => '2026-11-08', 'average' => 95.0, 'count' => 2])
+        ->and($weeks[10])->toBe(['week' => '2026-11-01', 'average' => null, 'count' => 0])
+        ->and($weeks[9])->toBe(['week' => '2026-10-25', 'average' => 70.0, 'count' => 1])
+        ->and($weeks[0]['week'])->toBe('2026-08-23');
+});
+
+test('most improved compares the first recitation with the latest, and ignores small gains', function () {
+    recordAttempt($this->verse, '2026-11-01', ['accuracy' => 60.0]);
+    recordAttempt($this->verse, '2026-11-11', ['accuracy' => 95.0]);
+
+    $steady = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
+    recordAttempt($steady, '2026-11-01', ['accuracy' => 90.0]);
+    recordAttempt($steady, '2026-11-11', ['accuracy' => 93.0]);
+
+    expect(progressProps()['improved'])->toBe([
+        ['item_id' => $this->verse->id, 'label' => 'John 3:16', 'first' => 60, 'latest' => 95],
+    ]);
+});
+
+test('words to watch come from recent recitations of every verse, each word once', function () {
+    $next = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
+
+    foreach (['2026-11-09', '2026-11-10', '2026-11-11'] as $day) {
+        recordAttempt($this->verse, $day, notes: [note('changed', 'everlasting', 'eternal')]);
+    }
+
+    foreach (['2026-11-10', '2026-11-11'] as $day) {
+        recordAttempt($next, $day, notes: [note('changed', 'Everlasting', 'eternal'), note('missed', 'condemn')]);
+    }
+
+    // Too long ago to count.
+    recordAttempt($next, '2026-07-01', notes: [note('changed', 'world', 'earth')]);
+    recordAttempt($next, '2026-07-02', notes: [note('changed', 'world', 'earth')]);
+
+    expect(progressProps()['trouble'])->toBe([
+        ['item_id' => $this->verse->id, 'label' => 'John 3:16', 'translation' => 'KJV', 'word' => 'everlasting', 'attempts' => 3, 'said' => 'eternal'],
+        ['item_id' => $next->id, 'label' => 'John 3:17', 'translation' => 'KJV', 'word' => 'condemn', 'attempts' => 2, 'said' => null],
+    ]);
+});
+
+test('a verse history shows attempts, newest first, with what was said and the notes', function () {
+    recordAttempt($this->verse, '2026-11-10', [
+        'accuracy' => 80.0,
+        'grade' => Grade::Again,
+        'transcript' => 'For God so loved the earth',
+        'summary' => 'One word changed.',
+    ], [note('changed', 'world', 'earth')]);
     recordAttempt($this->verse, '2026-11-11');
     scheduled($this->verse, '2026-11-20');
 
     $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
         ->component('progress/history')
-        ->where('kind', 'unit')
+        ->where('unit_id', $this->verse->id)
         ->where('label', 'John 3:16')
+        ->where('prompt', null)
         ->where('translation', 'KJV')
+        ->where('is_esv', false)
         ->where('next_due_on', '2026-11-20')
-        ->where('recite.units', [$this->verse->id])
+        ->has('attempts', 2)
         ->where('attempts.0.practiced_on', '2026-11-11')
+        ->where('attempts.0.grade', 'easy')
         ->where('attempts.1.grade', 'again')
-        ->where('weakest', []));
+        ->where('attempts.1.score', 80)
+        ->where('attempts.1.threshold', 85)
+        ->where('attempts.1.text', 'For God so loved the world')
+        ->where('attempts.1.said', 'For God so loved the earth')
+        ->where('attempts.1.summary', 'One word changed.')
+        ->where('attempts.1.notes', [note('changed', 'world', 'earth')])
+        ->where('attempts.1.next_due_on', '2026-11-20')
+        ->where('trouble_words', []));
+});
+
+test('a card history shows its question', function () {
+    $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
+    $card = Unit::factory()->for(Section::factory()->for($document))->for($this->user)->create(['prompt' => 'What is the chief end of man?']);
+
+    $this->get(route('history.unit', $card))->assertInertia(fn (Assert $page) => $page
+        ->where('label', 'What is the chief end of man?')
+        ->where('prompt', 'What is the chief end of man?')
+        ->where('translation', null));
 });
 
 test('a verse with no attempts still opens', function () {
@@ -254,38 +376,24 @@ test('a verse with no attempts still opens', function () {
 test('history belongs to its owner', function () {
     $other = User::factory()->create();
     $unit = Unit::factory()->scripture(Book::John, 3, 16, $this->kjv)->for($other)->create();
-    $passage = Passage::factory()->for($other)->create();
 
     $this->get(route('history.unit', $unit))->assertNotFound();
-    $this->get(route('history.passage', $passage))->assertNotFound();
 });
 
-test('a passage history shows its whole-run scores and weakest verses', function () {
-    $strong = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
-    $weak = Unit::factory()->scripture(Book::John, 3, 18, $this->kjv)->for($this->user)->create();
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id, 'book' => Book::John, 'chapter' => 3, 'start_verse' => 17, 'end_verse' => 18]);
-    $passage->units()->sync([$strong->id => ['position' => 1], $weak->id => ['position' => 2]]);
+test('the history page lists the verse\'s trouble words', function () {
+    foreach (['2026-11-09', '2026-11-10', '2026-11-11'] as $day) {
+        recordAttempt($this->verse, $day, [], [note('changed', 'begotten', 'only'), note('changed', 'thee', 'you', counts: false)]);
+    }
 
-    $parent = recordAttempt($passage, '2026-11-11', ['accuracy' => 90.0, 'grade' => Grade::Again]);
-    recordAttempt($strong, '2026-11-11', ['parent_attempt_id' => $parent->id]);
-    recordAttempt($weak, '2026-11-11', ['parent_attempt_id' => $parent->id, 'accuracy' => 70.0, 'grade' => Grade::Again]);
-
-    $this->get(route('history.passage', $passage))->assertInertia(fn (Assert $page) => $page
-        ->where('kind', 'passage')
-        ->where('label', 'John 3:17–18')
-        ->where('recite.passage', $passage->id)
-        ->has('attempts', 1)
-        ->where('attempts.0.accuracy', 90)
-        ->has('weakest', 1)
-        ->where('weakest.0.id', $weak->id)
-        ->where('weakest.0.accuracy', 70));
+    $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
+        ->where('trouble_words', [['word' => 'begotten', 'attempts' => 3, 'said' => 'only']]));
 });
 
-test('trouble words are missed or swapped in at least two recitations', function () {
+test('trouble words are missed or changed in at least two recitations', function () {
     $attempts = collect([
-        (new Attempt)->forceFill(['id' => 1, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'eternal'), diffWord('missing', 'life.')]]),
-        (new Attempt)->forceFill(['id' => 2, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'Everlasting,', 'eternal'), diffWord('hinted', 'world')]]),
-        (new Attempt)->forceFill(['id' => 3, 'word_diffs' => [diffWord('correct', 'have', 'have'), diffWord('substituted', 'everlasting', 'endless'), diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 1, 'notes' => [note('changed', 'everlasting', 'eternal'), note('missed', 'life.')]]),
+        (new Attempt)->forceFill(['id' => 2, 'notes' => [note('changed', 'Everlasting,', 'eternal'), note('missed', 'world')]]),
+        (new Attempt)->forceFill(['id' => 3, 'notes' => [note('changed', 'everlasting', 'endless'), note('missed', '“world”')]]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([
@@ -294,19 +402,30 @@ test('trouble words are missed or swapped in at least two recitations', function
     ]);
 });
 
-test('forgiven differences and repeats within one recitation are not trouble', function () {
+test('forgiven differences, additions, moves and repeats within one recitation are not trouble', function () {
     $attempts = collect([
-        (new Attempt)->forceFill(['id' => 4, 'word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false), diffWord('missing', 'world'), diffWord('missing', 'world')]]),
-        (new Attempt)->forceFill(['id' => 5, 'word_diffs' => [diffWord('correct', 'a', 'a'), diffWord('missing', 'the', null, false)]]),
+        (new Attempt)->forceFill(['id' => 4, 'notes' => [
+            note('changed', 'thee', 'you', counts: false),
+            note('added', 'world', 'whole'),
+            note('moved', 'so loved', 'loved so'),
+            note('missed', 'only'),
+            note('missed', 'only'),
+        ]]),
+        (new Attempt)->forceFill(['id' => 5, 'notes' => [
+            note('changed', 'thee', 'you', counts: false),
+            note('added', 'world', 'whole'),
+            note('moved', 'so loved', 'loved so'),
+        ]]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([]);
 });
 
-test('a skipped or abandoned recitation says nothing about any one word', function () {
+test('a skipped verse or a whole missed clause says nothing about any one word', function () {
     $attempts = collect([
-        (new Attempt)->forceFill(['id' => 6, 'word_diffs' => [diffWord('missing', 'world')]]),
-        (new Attempt)->forceFill(['id' => 7, 'word_diffs' => [diffWord('missing', 'world')]]),
+        (new Attempt)->forceFill(['id' => 6, 'notes' => [note('missed', 'For God so loved the world')]]),
+        (new Attempt)->forceFill(['id' => 7, 'notes' => [note('missed', 'For God so loved the world')]]),
+        (new Attempt)->forceFill(['id' => 8, 'notes' => null]),
     ]);
 
     expect((new TroubleWords)->from($attempts))->toBe([]);

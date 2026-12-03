@@ -18,7 +18,7 @@ final readonly class Reference
     ) {}
 
     /**
-     * A single verse becomes a unit with no passage (§4.4).
+     * Whether this names exactly one verse.
      */
     public function isSingleVerse(): bool
     {

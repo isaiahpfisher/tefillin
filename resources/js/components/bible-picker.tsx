@@ -1,5 +1,5 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import LibraryController from '@/actions/App/Http/Controllers/LibraryController';
@@ -16,11 +16,10 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { index } from '@/routes/library';
 
-type Translation = { id: number; code: string; name: string };
+export type Translation = { id: number; code: string; name: string };
 
-type Book = {
+export type Book = {
     number: number;
     label: string;
     chapter_label: string;
@@ -34,7 +33,8 @@ type Run = { from: number; to: number };
 
 const OLD_TESTAMENT_BOOKS = 39;
 
-export default function Browse({
+// Pick a book, then tick chapters or verses, from several books at once.
+export function BiblePicker({
     translations,
     default_translation_id,
     books,
@@ -128,26 +128,7 @@ export default function Browse({
 
     return (
         <>
-            <Head title="Browse the Bible" />
-
-            <div className="w-full space-y-6 p-4 sm:p-6">
-                <div>
-                    <Link
-                        href={index()}
-                        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                    >
-                        <ArrowLeft className="size-4" />
-                        Library
-                    </Link>
-                    <h1 className="mt-3 font-display text-4xl">
-                        Browse the Bible
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        Pick a book, then check off chapters or verses. You can
-                        add from several books at once.
-                    </p>
-                </div>
-
+            <div className="space-y-6">
                 <div className="grid gap-3 rounded-lg border bg-card p-4 sm:flex">
                     {translations.length > 1 && (
                         <div className="grid gap-2">

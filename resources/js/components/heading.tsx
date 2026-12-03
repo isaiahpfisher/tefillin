@@ -13,7 +13,7 @@ export default function Heading({
             {variant === 'small' ? (
                 <h2 className="mb-0.5 text-base font-medium">{title}</h2>
             ) : (
-                <h1 className="font-display text-4xl text-balance">{title}</h1>
+                <h1 className="font-display text-4xl text-pretty">{title}</h1>
             )}
             {description && (
                 <p className="text-sm text-muted-foreground">{description}</p>

@@ -15,7 +15,7 @@ Everyday screens stay plain and readable. The personality belongs on scripture c
 
 1. **Use tokens, never literal colors.** No `text-red-600`, `bg-neutral-100`, `text-white`, or hex values in components. If no token fits, add one to both `:root` and `.dark`.
 2. **Design both themes.** Every screen must work in light and dark. Check both before calling UI done.
-3. **Keep the handwriting rare.** The pencil font is only for scores, corrections, and step numbers. Never use it for body text, labels, buttons, or navigation.
+3. **Keep the handwriting rare.** The pencil font is only for scores, corrections (including the margin note on results), and step numbers. Never use it for body text, labels, buttons, or navigation.
 4. **Keep corners square.** Radius tokens all resolve to about 3px. Only circular things, like avatars and status dots, use `rounded-full`.
 5. **Save shadows for cards.** Shadows mark physical objects, such as a card on a desk. Other surfaces separate with a border or tone.
 6. **Never rely on color alone.** Grades always show their name. Word marks also use an underline, strike, caret, or gap.
@@ -36,7 +36,6 @@ Everyday screens stay plain and readable. The personality belongs on scripture c
 | `destructive-foreground`                 | Error text and destructive warnings                        |
 | `rule`                                   | Pale ruled lines on a card                                 |
 | `word-wrong`                             | Red pencil: wrong words, card header rules, failing scores |
-| `word-skipped`                           | The gap marker for a skipped word                          |
 | `word-missed`                            | The tint behind words that were missed                     |
 | `hint`, `hint-foreground`                | Highlighter yellow behind a hinted word                    |
 | `grade-again`, `-hard`, `-good`, `-easy` | Grade text and badge outlines                              |
@@ -57,40 +56,47 @@ Use `text-grade-easy` for success messages. Use `text-grade-hard` for caution, s
 
 Young Serif has one weight, so don't add `font-bold` or `font-semibold` to it. Use it for headings of `text-2xl` and up. Small headings, such as card titles, use Instrument Sans at `font-semibold`.
 
-Use `text-balance` on large headings, and keep running text under about 65 characters wide.
+Use `text-pretty` on headings, not `text-balance`, which splits a long heading into two half-width lines. Text, bars, and notices fill the space they're given: don't cap them narrower than their card or column with `max-w-prose`, `max-w-md`, or a fixed width. If a line would be too long, narrow the container instead.
 
 ## Recitation marks
 
-**Always show what the user said.** Put `WhatYouSaid` under any marked text, even when it's perfect. It shows every word that was heard, in order, with the differences marked. `whatWasSaid` in `marks.ts` must never drop a word, and its tests check this.
+**Always show what the user said.** Put `WhatYouSaid` under any marked text, even when it's perfect. It shows every word that was heard, in order, with the parts that cost points marked.
 
 On the results screen, **the line always reads as the text**. Anything crossed out above the line is what the user said instead. Never cross out the real text.
 
-| State             | While reciting                 | On the results screen                                                                                                    |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Correct           | Plain text                     | Plain text                                                                                                               |
-| Wrong or swapped  | `word-unmatched`, as said      | `WordChanged`: underlined, with the said word crossed out above                                                          |
-| Skipped or missed | `WordGap`: a short dashed line | `WordMissed`: tinted with a dashed underline, one mark for words missed in a row                                         |
-| Inserted          | `word-unmatched`, as said      | `WordAdded`: a caret, with the said word crossed out above                                                               |
-| Hinted            | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                                                                                           |
-| In your own words | Same as wrong or swapped       | `WordAllowed`: a double green underline where all the meaning was kept, with what was said above, not crossed out        |
-| Not counted       | Plain or muted text            | `WordAllowed`: muted with a dotted underline, with what was said above, not crossed out. Muted above a caret if inserted |
+Claude returns notes, not word marks. `toMarks` in `resources/js/lib/marks.ts` places each note on the text by finding its `context`, then its `reference` inside it:
 
-- `toMarks` in `resources/js/lib/marks.ts` decides which mark each word gets. Every error that counts must end up in a mark the user can see. Its tests check this.
-- Show `MarkKey` with any marked text. It says what each mark means and how many words it covers.
-- Show `Corrections` under marked text to list the mistakes with the words around them.
+| Note or state               | While reciting                 | On the results screen                                                                               |
+| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Correct                     | The words heard, unmarked      | Plain text                                                                                          |
+| `changed`, counts           | —                              | `WordChanged`: underlined, with the said words crossed out above                                    |
+| `missed`, counts            | —                              | `WordMissed`: tinted with a dashed underline                                                        |
+| `added`, counts             | —                              | `WordAdded`: a caret after the reference, with the said words crossed out above                     |
+| Any note that doesn't count | —                              | `WordAllowed`: muted with a dotted underline, what was said above, not crossed out ("fine as said") |
+| `moved`                     | —                              | Not marked on the text; listed in `Notes`                                                           |
+| Hinted                      | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                                                                      |
+
+- While reciting, show only the words heard, a progress line, and the mic level. Nothing is marked until Claude has graded it.
+- **Every note is listed in `Notes`**, counted ones first, with the words around it, what was said, and Claude's explanation. A note that can't be placed on the text still appears there, so no counted difference goes unseen. `marks.test.ts` checks this.
+- Show `MarkKey` with any marked text. It says what each mark means and how many there are.
 - Show `ScoreBar` when the verdict depends on the passing score.
-- Long additions are shortened above the text so they fit on a phone. `Corrections` shows all of it.
+- Claude's summary for a verse or card goes in a `MarginNote`: pencil, green when it passed and red when it didn't.
+- Long additions are shortened above the text so they fit on a phone. `Notes` shows all of it.
 - Marks with notes above them need taller lines: use `marked` on `IndexCard`, or `ruled-lines-marked` with `text-xl/[3.25rem]`.
 - Marks include screen-reader text, such as "(you said my)". Keep it when changing them.
 - Scores are green when they pass and red when they don't. The grade is always named nearby.
 
-The marks are in `resources/js/components/index-card.tsx`, `recitation-words.tsx`, and `result-feedback.tsx`.
+The marks are in `resources/js/components/index-card.tsx`, `recitation-words.tsx`, and `result-feedback.tsx`. The score stamp and its count-up are on the results page, with the `.stamp` and `.score-fill` animations in `app.css`; both are skipped with reduced motion.
 
 ## Components
 
 - **`IndexCard`**: use it for a passage being shown or graded. It has a reference on a red header rule, an optional `prompt` (a question to answer), an optional pencil score, ruled text, and an optional footer. Don't use it for settings, lists, or other general containers, which use shadcn's `Card`.
 - **Cards with prompts**: show one at a time, with its question on the card and "Card 2 of 3" above it. Never list the questions together while reciting. Call them cards, as a prompt isn't always a question.
 - **`DividerCard`**: a card with a typed tab on top, for grouping things the way a card file does, such as translations in the library. Leave 1.75rem of space above it for the tab.
+- **`UnitList`**: the verses of a chapter or the cards of a text. Each row recites on its own, checkboxes pick several to recite together, and "Hide text" shows only first letters, for self-testing.
+- **`ReciteHeader`**: the top of a chapter or text page: title, progress, and buttons to recite all of it or what's due.
+- **`MemoryBar`**: how much of a chapter or text is memorized and learning. Always pair it with `progressText`, since the bar is color only.
+- **`EsvNotice`**: the Crossway notice and esv.org link. Put it on any screen showing ESV text.
 - **`GradeBadge`**: the only way to show a grade. Takes `again`, `hard`, `good`, or `easy`, as the API returns them.
 - **`ruled-lines`**: set the matching line height with `text-xl/[2.7rem]`. A size utility without it overrides the line height and the text drifts off the lines.
 - **`Heading`**: use it for page headings in the app. It's the page's `h1` and already applies the display face. Every page needs exactly one `h1`. Use `variant="small"` for a section.

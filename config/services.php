@@ -52,8 +52,8 @@ return [
     ],
 
     'esv' => [
-        // Off until there's an API account. Nobody can choose ESV while it's off.
-        'enabled' => (bool) env('ESV_ENABLED', false),
+        // On once there's a key. Nobody can choose ESV while it's off.
+        'enabled' => (bool) env('ESV_ENABLED', filled(env('ESV_API_KEY'))),
         'driver' => env('ESV_DRIVER', env('ESV_API_KEY') ? 'api' : 'fake'),
         'key' => env('ESV_API_KEY'),
         'base_url' => env('ESV_BASE_URL', 'https://api.esv.org/v3'),
@@ -63,12 +63,26 @@ return [
         'cache_store' => env('ESV_CACHE_STORE', 'file'),
     ],
 
-    // The local meaning service in meaning-service/ (§5.3). Without a URL,
-    // development uses a fake that passes every clause.
-    'meaning' => [
-        'driver' => env('MEANING_DRIVER', env('MEANING_BASE_URL') ? 'http' : 'fake'),
-        'base_url' => env('MEANING_BASE_URL', 'http://127.0.0.1:8765'),
-        'timeout' => (int) env('MEANING_TIMEOUT', 15),
+    // Grades recitations (§5.1). Without a key, development uses a simple
+    // word-matching fake, which refuses to run in production. The driver is
+    // claude, cohere (a stand-in until there is a Claude key) or fake.
+    'claude' => [
+        'driver' => env('CLAUDE_DRIVER', match (true) {
+            (bool) env('CLAUDE_API_KEY', env('ANTHROPIC_API_KEY')) => 'claude',
+            (bool) env('COHERE_API_KEY') => 'cohere',
+            default => 'fake',
+        }),
+        'key' => env('CLAUDE_API_KEY', env('ANTHROPIC_API_KEY')),
+        'model' => env('CLAUDE_MODEL', 'claude-opus-5-5'),
+        // low, medium, high, xhigh or max. Higher is slower.
+        'effort' => env('CLAUDE_EFFORT', 'low'),
+        'timeout' => (float) env('CLAUDE_TIMEOUT', 120),
+    ],
+
+    'cohere' => [
+        'key' => env('COHERE_API_KEY'),
+        'model' => env('COHERE_MODEL', 'command-a-plus-05-2026'),
+        'timeout' => (float) env('COHERE_TIMEOUT', 120),
     ],
 
     'slack' => [

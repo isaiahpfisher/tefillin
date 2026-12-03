@@ -3,12 +3,16 @@
 namespace App\Recitation;
 
 use App\Bible\Book;
+use App\Enums\GradingMode;
 use App\Enums\Strictness;
-use App\Grading\GradedPassage;
 use App\Grading\GradedRecitation;
-use App\Grading\Meaning\SemanticVerseChecker;
+use App\Grading\Judge\JudgingFailed;
+use App\Grading\Judge\RecitationJudge;
+use App\Grading\Judge\Verdict;
 use App\Grading\Normalizer;
 use App\Grading\RecitationGrader;
+use App\Grading\Token;
+use App\Grading\WordForWord;
 use App\Library\MissingUnitText;
 use App\Models\Attempt;
 use App\Models\RecitationSession;
@@ -22,50 +26,58 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\File\File;
 
 /**
- * What happens to a session once it's started: live judgments, hints, and the
- * final grade (§5.5, §5.9). Audio is only passed through to the transcriber.
+ * What happens to a session once it's started: following along live, hints,
+ * and the final grade (§5.5, §5.9). Audio is only passed through to the
+ * transcriber, and the transcript to the judge.
+ *
+ * Following along matches words to the text so the screen knows how far the
+ * user has got. Grading happens once, at the end: word for word here, or for
+ * meaning by Claude.
  */
 class RecitationEngine
 {
     public function __construct(
         private Transcriber $transcriber,
-        private RecitationGrader $grader,
+        private RecitationGrader $follower,
         private Normalizer $normalizer,
         private SessionText $text,
         private RecordAttempt $recorder,
         private UsageQuota $quota,
-        private SemanticVerseChecker $meaning,
+        private RecitationJudge $judge,
+        private WordForWord $wordForWord,
         private SpokenPrompt $prompt,
     ) {}
 
     /**
-     * Judge what the live stream has heard so far. The browser sends the text,
-     * so it's trusted only for display and hint position, never the grade (§5.9).
+     * How far the live stream has got. The browser sends the text, so it's
+     * trusted only for the progress line, auto-end and the hint position
+     * (§5.9). Nothing about the text itself is returned.
      *
      * @param  int|null  $card  The card being answered, if they're answered one at a time.
-     * @return array{judgments: list<array{status: string, text?: string}>, reached_end: bool}
+     * @return array{progress: float, reached_end: bool}
      *
      * @throws EsvRequestFailed
      * @throws MissingUnitText
      */
     public function live(RecitationSession $session, string $transcript, ?int $card = null): array
     {
-        $graded = $this->gradeSoFar($session, $transcript, $card);
-        $position = LiveFeedback::position($graded);
+        $followed = $this->followSoFar($session, $transcript, $card);
+        $position = LiveFeedback::position($followed);
 
         $session->update(['position' => $this->cardStart($session, $card) + $position]);
 
         return [
-            'judgments' => LiveFeedback::judgments($graded),
-            'reached_end' => $position >= $graded->targetWords,
+            'progress' => round(min(1, $position / max(1, $followed->targetWords)), 3),
+            'reached_end' => $position >= $followed->targetWords,
         ];
     }
 
     /**
-     * Reveal the next word, which then counts as missed (§5.5). Without
-     * working live feedback there's no recent position, so the browser sends
-     * what's been recorded. Transcribing it uses the daily allowance (§5.9).
-     * If that fails or the allowance is gone, the last known position is used.
+     * Reveal the next word, which then counts against the score (§5.5).
+     * Without working live feedback there's no recent position, so the browser
+     * sends what's been recorded. Transcribing it uses the daily allowance
+     * (§5.9). If that fails or the allowance is gone, the last known position
+     * is used.
      *
      * @param  int|null  $card  The card being answered. Hints never go past it.
      * @return array{word: string|null}
@@ -83,18 +95,13 @@ class RecitationEngine
                 $transcript = $this->transcriber->transcribe($audio, Vocabulary::from($card === null ? $texts : [$texts[$card]]));
 
                 $this->quota->record($session->user, $transcript->durationSeconds);
-                $session->position = $start + LiveFeedback::position($this->gradeSoFar($session, $transcript->text, $card));
+                $session->position = $start + LiveFeedback::position($this->followSoFar($session, $transcript->text, $card));
             } catch (TranscriptionFailed) {
                 // The hint matters more than a fresher position.
             }
         }
 
-        $tokens = [];
-
-        foreach ($card === null ? $texts : array_slice($texts, 0, $card + 1) as $text) {
-            array_push($tokens, ...$this->normalizer->tokens($text, $session->strictness));
-        }
-
+        $tokens = $this->tokens($card === null ? $texts : array_slice($texts, 0, $card + 1));
         $hinted = $session->hinted;
         $next = max($start, $session->position, $hinted === [] ? 0 : max($hinted) + 1);
 
@@ -159,12 +166,12 @@ class RecitationEngine
 
     /**
      * Grade the cards that were answered. If the user stopped early, the cards
-     * they didn't reach aren't graded, and neither is the passage as a whole.
-     * Like finish(), this is safe to call again.
+     * they didn't reach aren't graded. Like finish(), this is safe to call again.
      *
      * @param  int  $answered  How many cards the browser says were answered, from the first.
      *
      * @throws AnswersMissing
+     * @throws JudgingFailed
      * @throws EsvRequestFailed
      * @throws MissingUnitText
      */
@@ -178,42 +185,31 @@ class RecitationEngine
         $texts = $this->texts($session);
         $said = [];
 
-        foreach ($units as $card => $unit) {
+        foreach (array_keys($units) as $card) {
             if ($card >= $answered) {
                 break;
             }
 
-            $text = $session->answers[$card]['text'] ?? throw new AnswersMissing;
-            $said[] = ['unit' => $unit, 'target' => $texts[$card], 'text' => $text];
+            $said[] = $session->answers[$card]['text'] ?? throw new AnswersMissing;
         }
 
-        if ($said === [] || count($said) !== $answered) {
+        $units = array_slice($units, 0, $answered);
+        $texts = array_slice($texts, 0, $answered);
+
+        if ($units === [] || $texts === [] || $said === [] || count($said) !== $answered) {
             throw new AnswersMissing;
         }
 
-        $split = array_map(fn (array $answer) => $this->prompt->split($answer['text'], $answer['unit']->prompt, $answer['target']), $said);
-
-        return $this->record(
-            $session,
-            $this->grader->gradeAnswers(
-                array_column($said, 'target'),
-                array_column($split, 1),
-                $session->settings(),
-                $session->hinted,
-                array_column($split, 0),
-            ),
-            array_column($said, 'unit'),
-            array_column($said, 'target'),
-            array_column($said, 'text'),
-            unanswered: count($units) - $answered,
-        );
+        return $this->record($session, $units, $texts, $this->grade($session, $units, $texts, $said), unanswered: count($session->unit_ids) - $answered);
     }
 
     /**
-     * Grade the complete recording. Calling this again after it has succeeded
-     * changes nothing, so a retry after a lost response is safe.
+     * Grade the complete recording. The transcript is kept until it's graded,
+     * so if grading fails, trying again doesn't transcribe or count it twice.
+     * Calling this again after it has succeeded changes nothing.
      *
      * @throws TranscriptionFailed
+     * @throws JudgingFailed
      * @throws EsvRequestFailed
      * @throws MissingUnitText
      */
@@ -225,61 +221,59 @@ class RecitationEngine
 
         $units = $session->units();
         $texts = $this->texts($session);
-        $transcript = $this->transcriber->transcribe($audio, Vocabulary::from($texts));
-        [$prompt, $said] = $this->splitPrompt($units, $texts, $transcript->text);
 
-        return $this->record(
-            $session,
-            $this->grader->gradePassage($texts, $said, $session->settings(), $session->hinted, $this->book($units[0]))->afterPrompt($prompt),
-            $units,
-            $texts,
-            $transcript->text,
-            seconds: $transcript->durationSeconds,
-        );
+        if ($session->transcript === null) {
+            $transcript = $this->transcriber->transcribe($audio, Vocabulary::from($texts));
+
+            DB::transaction(function () use ($session, $transcript) {
+                $session->update(['transcript' => $transcript->text]);
+                $this->quota->record($session->user, $transcript->durationSeconds);
+            });
+        }
+
+        return $this->record($session, $units, $texts, $this->grade($session, $units, $texts, (string) $session->transcript));
     }
 
     /**
      * @param  non-empty-list<Unit>  $units
      * @param  non-empty-list<string>  $texts
-     * @param  string|non-empty-list<string>  $said  What was said, or what was said for each unit.
-     * @param  float  $seconds  Audio that hasn't been counted towards the daily allowance yet.
+     * @param  non-empty-list<Verdict>  $verdicts
      * @param  int  $unanswered  How many cards were left when the user stopped early.
      */
-    private function record(RecitationSession $session, GradedPassage $graded, array $units, array $texts, string|array $said, float $seconds = 0, int $unanswered = 0): RecitationSession
+    private function record(RecitationSession $session, array $units, array $texts, array $verdicts, int $unanswered = 0): RecitationSession
     {
-        // Only the final grade checks meaning; live judgments stay word for word.
-        $meaning = $session->strictness === Strictness::Meaning
-            ? $this->meaning->check($graded, $texts, $session->hinted, $units[0]->translation?->code, $this->book($units[0]))
-            : null;
-        $graded = $meaning->graded ?? $graded;
+        $hinted = $this->hintedWords($session, $texts);
 
-        return DB::transaction(function () use ($session, $graded, $units, $texts, $said, $seconds, $unanswered, $meaning) {
+        return DB::transaction(function () use ($session, $units, $texts, $verdicts, $unanswered, $hinted) {
             $current = RecitationSession::lockForUpdate()->findOrFail($session->id);
 
             if ($current->isCompleted()) {
                 return $current;
             }
 
-            $settings = $current->settings();
-            $passage = $unanswered === 0 ? $current->passage : null;
+            $attempts = [];
+            $skipped = [];
 
-            $attempts = $passage !== null
-                ? [$this->recorder->forPassage($passage, $units, $graded, $settings, $texts, is_string($said) ? $said : implode("\n", $said), meaning: $meaning)]
-                : array_map(
-                    fn (Unit $unit, int $index): Attempt => $this->recorder->forUnit($unit, $graded->units[$index], $settings, $texts[$index], is_string($said) ? $said : $said[$index], meaning: $meaning?->units[$index]),
-                    $units,
-                    array_keys($units),
-                );
+            foreach ($units as $index => $unit) {
+                $verdict = $verdicts[$index];
+                $words = max(1, count($this->tokens([$texts[$index]])));
 
-            if ($seconds > 0) {
-                $this->quota->record($current->user, $seconds);
+                // Each hinted word costs its share of the verse or card (§5.5).
+                $score = max(0, $verdict->score - 100 * count($hinted[$index]) / $words);
+
+                if ($verdict->said === '' && $verdict->score === 0) {
+                    $skipped[] = $index;
+                }
+
+                $attempts[] = $this->recorder->forUnit($unit, $verdict, $score, $current->threshold, $texts[$index], $hinted[$index]);
             }
 
             $current->update([
                 // Kept only until they're graded.
-                ...($current->answers === null ? [] : ['answers' => null]),
+                'answers' => null,
+                'transcript' => null,
                 'attempt_ids' => array_map(fn (Attempt $attempt) => $attempt->id, $attempts),
-                'outcome' => ['skipped' => $graded->skippedUnits, 'out_of_order' => $graded->outOfOrderUnits, 'unanswered' => $unanswered],
+                'outcome' => ['skipped' => $skipped, 'unanswered' => $unanswered],
                 'completed_at' => now(),
             ]);
 
@@ -290,12 +284,78 @@ class RecitationEngine
     }
 
     /**
-     * Grade what's been said so far, against one card if there is one.
+     * Word for word is graded here, word by word. Only Meaning goes to Claude
+     * (§5.10).
+     *
+     * @param  non-empty-list<Unit>  $units
+     * @param  non-empty-list<string>  $texts
+     * @param  string|non-empty-list<string>  $said
+     * @return non-empty-list<Verdict>
+     *
+     * @throws JudgingFailed
+     */
+    private function grade(RecitationSession $session, array $units, array $texts, string|array $said): array
+    {
+        return $session->grading_mode === GradingMode::Meaning
+            ? $this->judge->judge($this->items($units, $texts), $said)
+            : $this->wordForWord->judge($units, $texts, $said);
+    }
+
+    /**
+     * What the judge is told about each verse or card: how it was labelled on
+     * screen, and its words.
+     *
+     * @param  non-empty-list<Unit>  $units
+     * @param  non-empty-list<string>  $texts
+     * @return non-empty-list<array{label: string, text: string}>
+     */
+    private function items(array $units, array $texts): array
+    {
+        return array_map(function (Unit $unit, string $text) {
+            $label = RecitationPrompts::forUnit($unit);
+            $code = $unit->translationCode();
+
+            return ['label' => $code === null ? $label : "{$label} ({$code})", 'text' => $text];
+        }, $units, $texts);
+    }
+
+    /**
+     * The words revealed by hints, for each unit.
+     *
+     * @param  non-empty-list<string>  $texts
+     * @return list<list<string>>
+     */
+    private function hintedWords(RecitationSession $session, array $texts): array
+    {
+        $words = [];
+        $start = 0;
+
+        foreach ($texts as $text) {
+            $tokens = $this->tokens([$text]);
+            $mine = [];
+
+            foreach ($session->hinted as $index) {
+                $display = $tokens[$index - $start]->display ?? '';
+
+                if ($index >= $start && $display !== '') {
+                    $mine[] = $display;
+                }
+            }
+
+            $words[] = $mine;
+            $start += count($tokens);
+        }
+
+        return $words;
+    }
+
+    /**
+     * Follow what's been said so far, against one card if there is one.
      *
      * @throws EsvRequestFailed
      * @throws MissingUnitText
      */
-    private function gradeSoFar(RecitationSession $session, string $transcript, ?int $card): GradedRecitation
+    private function followSoFar(RecitationSession $session, string $transcript, ?int $card): GradedRecitation
     {
         $units = $session->units();
         $texts = $this->texts($session);
@@ -306,31 +366,19 @@ class RecitationEngine
             $texts = [$texts[$card]];
         }
 
-        [$prompt, $said] = $this->splitPrompt($units, $texts, $transcript, inProgress: true);
+        // A question read aloud isn't the start of the answer.
+        $said = count($units) === 1
+            ? $this->prompt->split($transcript, $units[0]->prompt, $texts[0], inProgress: true)[1]
+            : $transcript;
 
-        return $this->grader->gradePassage(
+        return $this->follower->gradePassage(
             $texts,
             $said,
             $session->settings(),
             array_map(fn (int $hint) => $hint - $start, $session->hinted),
             $this->book($units[0]),
             inProgress: true,
-        )->afterPrompt($prompt)->passage;
-    }
-
-    /**
-     * What was said of the question, and what was said after it. Only one
-     * unit's question can be told apart from its answer.
-     *
-     * @param  non-empty-list<Unit>  $units
-     * @param  non-empty-list<string>  $texts
-     * @return array{string, string}
-     */
-    private function splitPrompt(array $units, array $texts, string $transcript, bool $inProgress = false): array
-    {
-        return count($units) === 1
-            ? $this->prompt->split($transcript, $units[0]->prompt, $texts[0], $inProgress)
-            : ['', $transcript];
+        )->passage;
     }
 
     /**
@@ -341,13 +389,22 @@ class RecitationEngine
      */
     private function cardStart(RecitationSession $session, ?int $card): int
     {
-        $start = 0;
+        return $card === null ? 0 : count($this->tokens(array_slice($this->texts($session), 0, $card)));
+    }
 
-        foreach ($card === null ? [] : array_slice($this->texts($session), 0, $card) as $text) {
-            $start += count($this->normalizer->tokens($text, $session->strictness));
+    /**
+     * @param  list<string>  $texts
+     * @return list<Token>
+     */
+    private function tokens(array $texts): array
+    {
+        $tokens = [];
+
+        foreach ($texts as $text) {
+            array_push($tokens, ...$this->normalizer->tokens($text, Strictness::Standard));
         }
 
-        return $start;
+        return $tokens;
     }
 
     /**

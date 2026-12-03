@@ -22,16 +22,7 @@ const AUDIO_TYPES = [
     { mime: 'audio/ogg;codecs=opus', extension: 'ogg' },
 ];
 
-export type Judgment =
-    | { status: 'correct' | 'wrong' | 'ignored' | 'hinted'; text: string }
-    | { status: 'skipped' };
-
-export type RecitationTarget = (
-    | { passage_id: number }
-    | { unit_ids: number[] }
-) & {
-    collection_id?: number;
-};
+export type RecitationTarget = { unit_ids: number[] };
 
 export type RecitationState = {
     phase:
@@ -44,7 +35,12 @@ export type RecitationState = {
         | 'failed';
     /** The card being answered, when they're answered one at a time. */
     card: number;
-    judgments: Judgment[];
+    /** What live transcription has heard so far, for this card. */
+    heard: string;
+    /** How far through the text, 0–1, as followed live. Never the text itself. */
+    progress: number;
+    /** How loud the microphone is, 0–1. */
+    level: number;
     hints: string[];
     hinting: boolean;
     /** After a failure, whether sending the same recording again could work. */
@@ -53,14 +49,16 @@ export type RecitationState = {
     livePaused: boolean;
     stalled: boolean;
     exhausted: boolean;
-    settings: { strictness: string; threshold: number } | null;
+    settings: { threshold: number } | null;
     error: string | null;
 };
 
 export const initialRecitationState: RecitationState = {
     phase: 'ready',
     card: 0,
-    judgments: [],
+    heard: '',
+    progress: 0,
+    level: 0,
     hints: [],
     hinting: false,
     canRetry: false,
@@ -164,10 +162,7 @@ export class RecitationRun {
 
     constructor(private options: Options) {}
 
-    /**
-     * @param strictness  Overrides the settings' strictness for this session only.
-     */
-    async start(strictness?: string): Promise<void> {
+    async start(): Promise<void> {
         if (this.state.phase !== 'ready') {
             return;
         }
@@ -205,10 +200,7 @@ export class RecitationRun {
 
         const reply = await this.post(
             RecitationController.store.url(),
-            JSON.stringify({
-                ...this.options.target,
-                ...(strictness ? { strictness } : {}),
-            }),
+            JSON.stringify(this.options.target),
         );
 
         if (this.disposed) {
@@ -251,12 +243,11 @@ export class RecitationRun {
         this.update({
             phase: 'listening',
             settings: {
-                strictness: reply.data.strictness as string,
                 threshold: reply.data.threshold as number,
             },
         });
 
-        // Auto-end relies on live judgments, so with live feedback off the user
+        // Auto-end relies on following along live, so with live feedback off the user
         // ends the recitation themselves.
         if (this.options.preferences.live_feedback) {
             void this.startLive();
@@ -559,7 +550,8 @@ export class RecitationRun {
         this.cardShownAt = this.lastSoundAt;
         this.update({
             card,
-            judgments: [],
+            heard: '',
+            progress: 0,
             hints: [],
             stalled: false,
             error: null,
@@ -728,6 +720,7 @@ export class RecitationRun {
         // New words are speech too, however quiet the microphone is.
         if (text !== this.heard) {
             this.lastSoundAt = performance.now();
+            this.update({ heard: text });
         }
 
         this.heard = text;
@@ -763,6 +756,12 @@ export class RecitationRun {
         );
         const now = performance.now();
         const speaking = rms > SILENCE_RMS;
+        // Speech sits around 0.01–0.2, so stretch that across the meter.
+        const level = Math.round(Math.min(1, Math.sqrt(rms / 0.2)) * 20) / 20;
+
+        if (level !== this.state.level) {
+            this.update({ level });
+        }
 
         if (speaking) {
             this.lastSoundAt = now;
@@ -827,7 +826,12 @@ export class RecitationRun {
 
         if (reply.ok) {
             this.reachedEnd = reply.data.reached_end === true;
-            this.update({ judgments: reply.data.judgments as Judgment[] });
+            this.update({
+                progress: Math.max(
+                    this.state.progress,
+                    Number(reply.data.progress) || 0,
+                ),
+            });
         } else {
             // Try the same text again, after a pause, so auto-end isn't missed.
             this.judged = '';
@@ -915,9 +919,13 @@ export class RecitationRun {
         let reply = await send();
 
         // Only a server or connection failure can succeed straight away.
+        // Grading has already been retried by then, so the user decides.
         for (
             let attempt = 1;
-            attempt < FINISH_ATTEMPTS && isTemporary(reply) && !this.disposed;
+            attempt < FINISH_ATTEMPTS &&
+            isTemporary(reply) &&
+            reply.data.error !== 'grading_failed' &&
+            !this.disposed;
             attempt++
         ) {
             await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));

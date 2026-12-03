@@ -2,7 +2,6 @@
 
 use App\Bible\Book;
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Section;
 use App\Models\TranscriptionUsage;
@@ -57,7 +56,10 @@ test('the page shows the prompt, never the text, and creates no session', functi
         ->where('title', 'A question?')
         ->where('cards', ['A question?'])
         ->where('source', 'My Catechism')
-        ->where('target.unit_ids', [$this->unit->id])
+        ->where('unit_ids', [$this->unit->id])
+        ->where('count', 1)
+        ->where('threshold', 85)
+        ->where('back', ['label' => 'My Catechism', 'url' => route('documents.show', $this->document)])
         ->where('usage.exhausted', false));
 
     expect($response->getContent())->not->toContain('loved the world')
@@ -78,24 +80,23 @@ test('a custom text with no prompt falls back to where it is from', function (?s
 test('items without prompts are numbered, and recited straight through', function () {
     $this->unit->update(['prompt' => null]);
     $second = Unit::factory()->for($this->section)->for($this->user)->create(['position' => 2, 'prompt' => null, 'recitation_text' => 'Words here']);
+    Unit::factory()->for($this->section)->for($this->user)->create(['position' => 3, 'prompt' => null, 'recitation_text' => 'More words']);
 
     $this->get(route('recitations.create', ['units' => [$this->unit->id, $second->id]]))
-        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', fn (string $title) => str_ends_with($title, ', parts 1–2')));
+        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', 'Part one, 2 cards'));
 
     $this->get(route('recitations.create', ['units' => [$second->id]]))
-        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', fn (string $title) => str_ends_with($title, ', part 2')));
+        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', 'Part one, card 2'));
 });
 
-test('a custom passage has a card for each prompt', function () {
+test('a whole section has a card for each prompt, in order', function () {
     $second = Unit::factory()->for($this->section)->for($this->user)->create(['position' => 2, 'prompt' => 'Another?', 'recitation_text' => 'Words here']);
-    $passage = Passage::factory()->for($this->user)->create(['section_id' => $this->section->id, 'translation_id' => null, 'book' => null, 'chapter' => null, 'start_verse' => null, 'end_verse' => null]);
-    $passage->units()->sync([$this->unit->id => ['position' => 1], $second->id => ['position' => 2]]);
 
-    $this->get(route('recitations.create', ['passage' => $passage->id]))
+    $this->get(route('recitations.create', ['units' => [$second->id, $this->unit->id]]))
         ->assertInertia(fn (Assert $page) => $page
             ->where('title', 'Part one')
             ->where('cards', ['A question?', 'Another?'])
-            ->where('target.passage_id', $passage->id));
+            ->where('unit_ids', [$this->unit->id, $second->id]));
 });
 
 test('a run of verses is titled by its range and has no cards', function () {
@@ -111,11 +112,10 @@ test('a run of verses is titled by its range and has no cards', function () {
 
 test('items that are not yours, or nothing at all, are not found', function () {
     $other = Unit::factory()->create();
-    $passage = Passage::factory()->create();
 
     $this->get(route('recitations.create'))->assertNotFound();
     $this->get(route('recitations.create', ['units' => [$other->id]]))->assertNotFound();
-    $this->get(route('recitations.create', ['passage' => $passage->id]))->assertNotFound();
+    $this->get(route('recitations.create', ['units' => [$this->unit->id, $other->id]]))->assertNotFound();
     $this->get(route('recitations.create', ['units' => ['nonsense']]))->assertNotFound();
 });
 
@@ -147,28 +147,30 @@ test('the results page shows the graded text and how to recite again', function 
 
     $this->get(route('recitations.show', $id))->assertInertia(fn (Assert $page) => $page
         ->component('recitations/results')
-        ->where('passage', null)
+        ->where('title', 'A question?')
+        ->where('source', 'My Catechism')
         ->where('units.0.label', 'A question?')
         ->where('units.0.grade', 'again')
-        ->where('units.0.words.0.target', 'For')
-        ->where('units.0.words.5.status', 'missing')
+        ->where('units.0.text', PAGE_SECRET)
+        ->where('units.0.said', 'for god so loved')
+        ->where('units.0.notes.0.kind', 'missed')
+        ->where('units.0.notes.0.reference', 'the world')
         ->where('again.units', [$this->unit->id])
+        ->where('back.url', route('documents.show', $this->document))
         ->has('units.0.next_due_on'));
 });
 
-test('a passage results page offers the passage again', function () {
+test('a section’s results offer the same cards again', function () {
     $second = Unit::factory()->for($this->section)->for($this->user)->create(['position' => 2, 'prompt' => 'Another?', 'recitation_text' => 'Words here']);
-    $passage = Passage::factory()->for($this->user)->create(['section_id' => $this->section->id, 'translation_id' => null, 'book' => null, 'chapter' => null, 'start_verse' => null, 'end_verse' => null]);
-    $passage->units()->sync([$this->unit->id => ['position' => 1], $second->id => ['position' => 2]]);
 
-    $id = startPageSession(['passage_id' => $passage->id]);
+    $id = startPageSession(['unit_ids' => [$this->unit->id, $second->id]]);
     finishPageSession($id, PAGE_SECRET.' words here');
 
     $this->get(route('recitations.show', $id))->assertInertia(fn (Assert $page) => $page
-        ->where('passage.label', 'Part one')
-        ->where('passage.grade', 'easy')
+        ->where('title', 'Part one')
+        ->where('grade', 'easy')
         ->has('units', 2)
-        ->where('again.passage', $passage->id));
+        ->where('again.units', [$this->unit->id, $second->id]));
 });
 
 test('results are not available before finishing, or to another user', function () {

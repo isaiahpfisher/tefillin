@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GradingMode;
 use App\Enums\Strictness;
 use App\Grading\GradingSettings;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -18,28 +19,40 @@ use Illuminate\Support\Carbon;
  *
  * @property string $id
  * @property int $user_id
- * @property int|null $passage_id
- * @property int|null $collection_id
  * @property list<int> $unit_ids
- * @property Strictness $strictness
  * @property int $threshold
+ * @property GradingMode $grading_mode Word for word or meaning (§5.10).
  * @property list<int> $hinted
  * @property int $position
  * @property array<int, array{text: string, seconds: float}>|null $answers What was heard for each card, by its place in unit_ids.
+ * @property string|null $transcript The whole recording's transcript, kept until it's graded.
  * @property list<int>|null $attempt_ids
- * @property array{skipped: list<int>, out_of_order: list<int>, unanswered?: int}|null $outcome
+ * @property array{skipped: list<int>, unanswered?: int}|null $outcome
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'passage_id', 'collection_id', 'unit_ids', 'strictness', 'threshold', 'hinted', 'position', 'answers', 'attempt_ids', 'outcome', 'completed_at'])]
+#[Fillable(['user_id', 'unit_ids', 'threshold', 'grading_mode', 'hinted', 'position', 'answers', 'transcript', 'attempt_ids', 'outcome', 'completed_at'])]
 class RecitationSession extends Model
 {
     use HasUlids, MassPrunable;
 
+    /**
+     * Until they choose, recitations are graded word for word.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'grading_mode' => 'verbatim',
+    ];
+
+    /**
+     * How live words are matched to the text to follow along. Grading
+     * doesn't use it; Claude does that (§5.1).
+     */
     public function settings(): GradingSettings
     {
-        return new GradingSettings($this->strictness, $this->threshold);
+        return new GradingSettings(Strictness::Standard, $this->threshold);
     }
 
     public function isCompleted(): bool
@@ -54,7 +67,7 @@ class RecitationSession extends Model
      */
     public function units(): array
     {
-        $units = Unit::with('translation')->whereIn('id', $this->unit_ids)->get()->keyBy('id');
+        $units = Unit::with(['translation', 'section.document'])->whereIn('id', $this->unit_ids)->get()->keyBy('id');
 
         if ($this->unit_ids === []) {
             throw new \RuntimeException('A recitation needs something to recite.');
@@ -83,14 +96,6 @@ class RecitationSession extends Model
     }
 
     /**
-     * @return BelongsTo<Passage, $this>
-     */
-    public function passage(): BelongsTo
-    {
-        return $this->belongsTo(Passage::class);
-    }
-
-    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -99,8 +104,8 @@ class RecitationSession extends Model
     {
         return [
             'unit_ids' => 'array',
-            'strictness' => Strictness::class,
             'threshold' => 'integer',
+            'grading_mode' => GradingMode::class,
             'hinted' => 'array',
             'position' => 'integer',
             'answers' => 'array',

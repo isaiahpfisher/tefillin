@@ -1,7 +1,8 @@
 <?php
 
+use App\Enums\GradingMode;
+use App\Grading\Judge\RecitationJudge;
 use App\Library\CreateDocument;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Unit;
 use App\Models\User;
@@ -24,14 +25,13 @@ beforeEach(function () {
         ['prompt' => 'Psalm 117:1', 'recitation_text' => 'These are the words of one verse.'],
         ['prompt' => 'Psalm 117:2', 'recitation_text' => 'Here is another, a little different.'],
     ]]]);
-    $this->passage = Passage::sole();
     $this->units = Unit::orderBy('position')->get();
 });
 
 function reciteCustomVerses(string $said): RecitationSession
 {
     $headers = ['Accept' => 'application/json'];
-    $id = test()->post(route('recitations.store'), ['passage_id' => test()->passage->id], $headers)->assertCreated()->json('id');
+    $id = test()->post(route('recitations.store'), ['unit_ids' => test()->units->pluck('id')->all()], $headers)->assertCreated()->json('id');
     $session = RecitationSession::findOrFail($id);
     test()->transcriber->push($said);
     test()->post(route('recitations.finish', $session), ['audio' => UploadedFile::fake()->create('a.webm', 10, 'audio/webm')], $headers)->assertOk();
@@ -40,20 +40,29 @@ function reciteCustomVerses(string $said): RecitationSession
 }
 
 test('verses labelled with references are recited straight through', function () {
-    $this->get(route('recitations.create', ['passage' => $this->passage->id]))
-        ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', 'Psalm 117 (ESV)'));
-
     $this->get(route('recitations.create', ['units' => $this->units->pluck('id')->all()]))
         ->assertInertia(fn (Assert $page) => $page->where('cards', [])->where('title', 'Psalm 117'));
 });
 
-test('saying their reference aloud is ignored', function () {
+test('word for word, saying a verse’s reference aloud isn’t a mistake either', function () {
     $session = reciteCustomVerses('Psalm 117 These are the words of one verse here is another a little different');
 
+    expect(app(RecitationJudge::class)->calls)->toBe([]);
+
+    $this->get(route('recitations.show', $session))->assertInertia(fn (Assert $page) => $page->where('score', 100));
+});
+
+test('the judge is told each verse’s reference, so saying it aloud isn’t a mistake', function () {
+    $this->user->update(['grading_mode' => GradingMode::Meaning]);
+    $session = reciteCustomVerses('Psalm 117 These are the words of one verse here is another a little different');
+
+    expect(array_column(app(RecitationJudge::class)->calls[0]['items'], 'label'))->toBe(['Psalm 117:1 (ESV)', 'Psalm 117:2 (ESV)']);
+
     $this->get(route('recitations.show', $session))->assertInertia(fn (Assert $page) => $page
-        ->where('passage.errors', 0)
+        ->where('score', 100)
         ->where('units.0.label', 'Psalm 117:1')
-        ->where('units.0.prompt', null));
+        ->where('units.0.prompt', null)
+        ->where('units.1.score', 100));
 });
 
 test('only a reference to one verse counts as one', function (?string $prompt, bool $isReference) {
@@ -81,9 +90,8 @@ test('a custom text with ESV in its title has the notice on every screen', funct
         ->assertInertia(fn (Assert $page) => $page->where('is_esv', $isEsv));
 
     foreach ([
-        route('recitations.create', ['passage' => $this->passage->id]),
+        route('recitations.create', ['units' => $this->units->pluck('id')->all()]),
         route('recitations.show', $session),
-        route('history.passage', $this->passage),
         route('history.unit', $this->units[0]),
     ] as $url) {
         $this->get($url)->assertInertia(fn (Assert $page) => $page->where('is_esv', $isEsv)->where('translation', $code));

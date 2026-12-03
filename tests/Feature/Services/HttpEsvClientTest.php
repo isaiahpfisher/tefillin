@@ -5,6 +5,7 @@ use App\Services\Esv\HttpEsvClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 
 function esv(): HttpEsvClient
 {
@@ -56,3 +57,35 @@ test('it throws when the API returns no passage', function () {
 
     esv()->verses('John', 99, 1, 1);
 })->throws(EsvRequestFailed::class, 'no text');
+
+test('it stays within Crossway\'s rate limits for the whole app', function () {
+    Http::fake(['*' => Http::response(['passages' => ['[1] In the beginning.']])]);
+
+    foreach (range(1, 60) as $request) {
+        esv()->verses('Genesis', 1, 1, 1);
+    }
+
+    expect(fn () => esv()->verses('Genesis', 1, 1, 1))
+        ->toThrow(EsvRequestFailed::class, "The ESV API's limit for this minute has been reached.");
+
+    Http::assertSentCount(60);
+});
+
+test('the daily limit holds even when the minute has room', function () {
+    Http::fake(['*' => Http::response(['passages' => ['[1] In the beginning.']])]);
+
+    foreach (range(1, 5000) as $request) {
+        RateLimiter::hit('esv-api:day', 86400);
+    }
+
+    expect(fn () => esv()->verses('Genesis', 1, 1, 1))->toThrow(EsvRequestFailed::class, 'for this day');
+
+    Http::assertNothingSent();
+});
+
+test('a throttled response from Crossway is a clear failure', function () {
+    Http::fake(['*' => Http::response(['detail' => 'Request was throttled.'], 429)]);
+
+    expect(fn () => esv()->verses('Genesis', 1, 1, 1))
+        ->toThrow(EsvRequestFailed::class, 'The ESV API is limiting requests.');
+});

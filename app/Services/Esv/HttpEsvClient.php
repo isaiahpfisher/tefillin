@@ -4,12 +4,23 @@ namespace App\Services\Esv;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Crossway's ESV API (https://api.esv.org/docs/passage-text/).
+ *
+ * Crossway allows 5,000 requests a day, 1,000 an hour, and 60 a minute for
+ * the whole app. Past any of them, requests fail here instead of being sent.
  */
 class HttpEsvClient implements EsvClient
 {
+    /** @var array<string, array{int, int}> Name => [requests, seconds]. */
+    public const RATE_LIMITS = [
+        'minute' => [60, 60],
+        'hour' => [1000, 3600],
+        'day' => [5000, 86400],
+    ];
+
     public function __construct(
         private string $apiKey,
         private string $baseUrl,
@@ -18,6 +29,8 @@ class HttpEsvClient implements EsvClient
 
     public function verses(string $book, int $chapter, int $from, int $to): array
     {
+        $this->countRequest();
+
         try {
             $response = Http::withHeaders(['Authorization' => "Token {$this->apiKey}"])
                 ->timeout($this->timeout)
@@ -39,6 +52,10 @@ class HttpEsvClient implements EsvClient
             throw new EsvRequestFailed('Could not reach the ESV API.', previous: $e);
         }
 
+        if ($response->status() === 429) {
+            throw new EsvRequestFailed('The ESV API is limiting requests. Try again in a minute.');
+        }
+
         if ($response->failed()) {
             throw new EsvRequestFailed("ESV API returned HTTP {$response->status()}.");
         }
@@ -50,6 +67,22 @@ class HttpEsvClient implements EsvClient
         }
 
         return $this->splitVerses($passage, $from, $to);
+    }
+
+    /**
+     * @throws EsvRequestFailed
+     */
+    private function countRequest(): void
+    {
+        foreach (self::RATE_LIMITS as $name => [$requests]) {
+            if (RateLimiter::tooManyAttempts("esv-api:{$name}", $requests)) {
+                throw new EsvRequestFailed("The ESV API's limit for this {$name} has been reached. Try again later.");
+            }
+        }
+
+        foreach (self::RATE_LIMITS as $name => [, $seconds]) {
+            RateLimiter::hit("esv-api:{$name}", $seconds);
+        }
     }
 
     /**

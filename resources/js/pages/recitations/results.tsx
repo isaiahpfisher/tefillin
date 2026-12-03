@@ -1,132 +1,141 @@
 import { Head, Link } from '@inertiajs/react';
+import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
 import type { Grade } from '@/components/grade-badge';
 import { IndexCard } from '@/components/index-card';
-import {
-    MeaningNote,
-    MeaningStamp,
-    gradedOnMeaning,
-    passedClauses,
-    passedOnMeaning,
-    strictnessLabels,
-} from '@/components/meaning-note';
-import type { Meaning } from '@/components/meaning-note';
 import { ResultWords } from '@/components/recitation-words';
 import {
-    Corrections,
+    MarginNote,
     MarkKey,
+    Notes,
     ScoreBar,
     WhatYouSaid,
 } from '@/components/result-feedback';
 import { Button } from '@/components/ui/button';
+import { useCountUp } from '@/hooks/use-count-up';
 import { formatDate } from '@/lib/dates';
-import { tally, toMarks } from '@/lib/marks';
-import type { DiffWord, Mark } from '@/lib/marks';
+import { toMarks } from '@/lib/marks';
+import type { Note } from '@/lib/marks';
 import { cn, withTranslation } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { create as recite } from '@/routes/recitations';
 
-type Attempt = {
-    label: string | null;
-    /** For a card, its question and where it's from. */
+export type UnitResult = {
+    attempt_id: number;
+    unit_id: number | null;
+    label: string;
+    /** A card's question. */
     prompt: string | null;
-    source: string | null;
-    accuracy: number;
+    /** Null if the ESV text couldn't be loaded. */
+    text: string | null;
+    said: string;
+    score: number;
     grade: Grade;
-    errors: number;
-    target_words: number;
-    words: DiffWord[];
-    next_due_on: string | null;
-    strictness: string;
     threshold: number;
-    meaning: Meaning | null;
+    summary: string | null;
+    notes: Note[];
+    hinted: string[];
+    practiced_on: string;
+    next_due_on: string | null;
 };
 
-type UnitAttempt = Attempt & { skipped: boolean; out_of_order: boolean };
+type Next = { title: string; detail: string; query: { units: number[] } };
 
-type Target = { passage: number } | { units: number[] };
+type Grading = { mode: 'verbatim' | 'meaning'; label: string };
 
-const verdicts: Record<Grade, string> = {
-    easy: 'Every word right.',
-    good: 'Nearly perfect.',
-    hard: 'Passed, with a few mistakes.',
-    again: 'Not there yet.',
-};
-
-// When the wording differed but the meaning set the grade.
-const verdictsOnMeaning: Record<Grade, string> = {
-    easy: 'Right, in your own words.',
-    good: 'Most of the meaning was there.',
-    hard: 'Passed, with parts left out.',
-    again: 'Not there yet.',
-};
+function headline(grade: Grade, mode: Grading['mode']) {
+    return {
+        easy:
+            mode === 'meaning' ? 'All of it, in your words.' : 'Word for word.',
+        good: 'Nearly perfect.',
+        hard: 'Passed, with a few slips.',
+        again: 'Not there yet.',
+    }[grade];
+}
 
 export default function Results({
+    title,
+    is_esv,
     translation,
-    passage,
+    source,
+    threshold,
+    grading,
+    score,
+    grade,
     units,
-    again,
+    unanswered,
     next,
     remaining,
-    unanswered,
+    again,
+    back,
 }: {
+    title: string;
     is_esv: boolean;
     translation: string | null;
-    passage: Attempt | null;
-    units: UnitAttempt[];
-    again: Target & { collection?: number };
-    next: { title: string; query: Target } | null;
-    remaining: number;
+    source: string | null;
+    threshold: number;
+    grading: Grading;
+    score: number;
+    grade: Grade;
+    units: Array<UnitResult & { skipped: boolean }>;
     unanswered: number;
+    next: Next | null;
+    remaining: number;
+    again: { units: number[] };
+    back: { label: string; url: string };
 }) {
-    const overall = passage ?? (units.length === 1 ? units[0] : null);
-    const several = units.length > 1;
-
-    const actions = (
-        <div className="flex flex-wrap items-center gap-3">
-            {next && (
-                <Button asChild>
-                    <Link href={recite({ query: { ...next.query, start: 1 } })}>
-                        Next: {next.title}
-                    </Link>
-                </Button>
-            )}
-            <Button asChild variant={next ? 'outline' : 'default'}>
-                <Link href={recite({ query: again })}>Recite again</Link>
-            </Button>
-            <Button asChild variant={next ? 'ghost' : 'outline'}>
-                <Link href={dashboard()}>Back to today</Link>
-            </Button>
-            {remaining > 0 && (
-                <span className="text-sm text-muted-foreground">
-                    {remaining} still due
-                </span>
-            )}
-        </div>
-    );
+    const cards = units.some((unit) => unit.prompt !== null);
+    const single = units.length === 1 ? units[0] : null;
+    const passed = grade !== 'again';
+    const rounded = Math.round(score);
+    const notes = units.flatMap((unit) => unit.notes);
+    const hinted = units.flatMap((unit) => unit.hinted);
+    const passedCount = units.filter((unit) => unit.grade !== 'again').length;
 
     return (
         <>
-            <Head title="Results" />
+            <Head title={`Results: ${title}`} />
 
-            <div className="w-full space-y-6 p-4 sm:p-6">
-                {overall ? (
-                    <Verdict
-                        attempt={overall}
-                        // Added up from the cards, so they always agree.
-                        marks={units.flatMap(marksOf)}
-                        translation={translation}
-                        showScore={passage !== null}
+            <div className="w-full space-y-8 p-4 sm:p-6">
+                <section className="space-y-5 rounded-lg border bg-card p-5 sm:p-7">
+                    <div className="flex items-start justify-between gap-6">
+                        <div className="min-w-0">
+                            <p className="font-reference text-sm text-muted-foreground">
+                                {withTranslation(
+                                    cards && source ? source : title,
+                                    translation,
+                                )}
+                            </p>
+                            <h1 className="mt-1 font-display text-3xl text-pretty sm:text-4xl">
+                                {cards && units.length > 1
+                                    ? `${passedCount} of ${units.length} cards passed.`
+                                    : headline(grade, grading.mode)}
+                            </h1>
+                            {single?.summary && (
+                                <MarginNote passed={passed} className="mt-3">
+                                    {single.summary}
+                                </MarginNote>
+                            )}
+                        </div>
+                        <ScoreStamp score={rounded} passed={passed} />
+                    </div>
+
+                    <ScoreBar
+                        score={rounded}
+                        threshold={threshold}
+                        passed={passed}
                     />
-                ) : (
-                    <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
-                        <h1 className="font-display text-3xl text-balance sm:text-4xl">
-                            {units.filter(passed).length} of {units.length}{' '}
-                            passed.
-                        </h1>
-                        <MarkKey marks={units.flatMap(marksOf)} />
-                    </section>
-                )}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+                        <GradeBadge grade={grade} />
+                        <span>{nextReview(units)}</span>
+                        <span>Graded: {grading.label}</span>
+                    </div>
+
+                    <MarkKey notes={notes} hinted={hinted} />
+                </section>
+
+                {units.length > 1 && <Strip units={units} cards={cards} />}
 
                 {unanswered > 0 && (
                     <p className="text-muted-foreground">
@@ -140,260 +149,317 @@ export default function Results({
                     </p>
                 )}
 
-                {several && (
-                    <>
-                        {actions}
-                        <Overview units={units} />
-                    </>
+                {cards ? (
+                    units.map((unit, index) => (
+                        <CardResult
+                            key={unit.attempt_id}
+                            unit={unit}
+                            reference={
+                                units.length > 1
+                                    ? `Card ${index + 1} of ${units.length}`
+                                    : withTranslation(
+                                          source ?? title,
+                                          translation,
+                                      )
+                            }
+                            id={anchor(index)}
+                        />
+                    ))
+                ) : (
+                    <TextResult
+                        units={units}
+                        reference={withTranslation(title, translation)}
+                    />
                 )}
 
-                {units.map((unit, index) => (
-                    <UnitCard
-                        key={index}
-                        id={cardId(index)}
-                        unit={unit}
-                        reference={
-                            unit.prompt !== null && several
-                                ? `Card ${index + 1} of ${units.length}`
-                                : title(unit, translation)
-                        }
-                        summarize={several}
-                    />
-                ))}
+                <Actions
+                    next={next}
+                    again={again}
+                    back={back}
+                    remaining={remaining}
+                />
 
-                {actions}
+                {is_esv && <EsvNotice />}
             </div>
         </>
     );
 }
 
-// How it went, at a glance: the verdict, the score against the pass line, when
-// it's next due, and what each mark on the cards means.
-function Verdict({
-    attempt,
-    marks,
-    translation,
-    showScore,
-}: {
-    attempt: Attempt;
-    marks: Mark[];
-    translation: string | null;
-    showScore: boolean;
-}) {
-    const marked = marks.reduce((total, mark) => total + mark.errors, 0);
+// The score in red pencil, pressed onto the page like a teacher's mark. It
+// counts up once, unless the user prefers less motion.
+function ScoreStamp({ score, passed }: { score: number; passed: boolean }) {
+    const shown = useCountUp(score);
 
     return (
-        <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
-            <div className="flex items-start justify-between gap-4">
-                <div>
-                    <p className="font-reference text-sm text-muted-foreground">
-                        {title(attempt, translation)}
-                    </p>
-                    <h1 className="mt-1 font-display text-3xl text-balance sm:text-4xl">
-                        {verdict(attempt)}
-                    </h1>
-                </div>
-                {showScore && (
-                    <span
-                        className={cn(
-                            '-rotate-4 font-pencil text-4xl leading-none',
-                            passed(attempt)
-                                ? 'text-grade-easy'
-                                : 'text-word-wrong',
-                        )}
-                    >
-                        {score(attempt)}
-                    </span>
-                )}
-            </div>
-
-            <ScoreBar {...scoreBar(attempt)} passed={passed(attempt)} />
-
-            <Summary attempt={attempt} />
-
-            <MarkKey marks={marks} outOfOrder={attempt.errors - marked} />
-
-            <MeaningNote meaning={attempt.meaning} words={attempt.words} />
-        </section>
-    );
-}
-
-// Every part on one line, linked to its card, so a long passage is easy to scan.
-function Overview({ units }: { units: UnitAttempt[] }) {
-    return (
-        <section>
-            <h2 className="mb-2 font-semibold">
-                {units.some((unit) => unit.prompt !== null)
-                    ? 'Card by card'
-                    : 'Part by part'}
-            </h2>
-            <ol className="divide-y rounded-lg border bg-card">
-                {units.map((unit, index) => (
-                    <li key={index}>
-                        <a
-                            href={`#${cardId(index)}`}
-                            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-accent"
-                        >
-                            <span className="min-w-0 font-medium">
-                                {unit.label ?? 'Your recitation'}
-                            </span>
-                            <span className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
-                                {status(unit)}
-                                <GradeBadge grade={unit.grade} />
-                            </span>
-                        </a>
-                    </li>
-                ))}
-            </ol>
-        </section>
-    );
-}
-
-function UnitCard({
-    id,
-    unit,
-    reference,
-    summarize,
-}: {
-    id: string;
-    unit: UnitAttempt;
-    reference: string;
-    summarize: boolean;
-}) {
-    const marks = marksOf(unit);
-    // The stamp and key already cover these.
-    const explainMeaning =
-        summarize &&
-        !passedOnMeaning(unit.meaning) &&
-        unit.meaning?.outcome !== 'not_checked';
-
-    return (
-        <div id={id} className="scroll-mt-4 space-y-2">
-            {unit.out_of_order && (
-                <p className="text-sm text-muted-foreground">
-                    This part was recited out of order, which counts against the
-                    passage only.
-                </p>
+        <p
+            aria-label={`Score ${score}%`}
+            className={cn(
+                'stamp shrink-0 font-pencil text-6xl leading-none tabular-nums sm:text-7xl',
+                passed ? 'text-grade-easy' : 'text-word-wrong',
             )}
-            <IndexCard
-                reference={reference}
-                prompt={unit.prompt && <h2>{unit.prompt}</h2>}
-                score={score(unit)}
-                passed={passed(unit)}
-                marked
-                footer={
-                    <div className="w-full space-y-3 font-sans text-base text-foreground">
-                        <WhatYouSaid
-                            words={unit.words}
-                            reworded={passedClauses(unit.meaning)}
-                        />
-                        {summarize && <Summary attempt={unit} />}
-                        {unit.skipped ? (
-                            <p className="text-sm text-muted-foreground">
-                                {unit.prompt === null
-                                    ? 'You skipped this part.'
-                                    : 'You didn’t answer this card.'}
-                            </p>
-                        ) : (
-                            <Corrections marks={marks} />
-                        )}
-                    </div>
-                }
-            >
-                <ResultWords marks={marks} />
-            </IndexCard>
-            {explainMeaning && (
-                <MeaningNote meaning={unit.meaning} words={unit.words} />
-            )}
-        </div>
-    );
-}
-
-function Summary({ attempt }: { attempt: Attempt }) {
-    return (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-2 font-reference text-sm text-muted-foreground">
-            <GradeBadge grade={attempt.grade} />
-            <MeaningStamp meaning={attempt.meaning} />
-            <span>
-                {attempt.next_due_on
-                    ? `next due ${formatDate(attempt.next_due_on)}`
-                    : 'not scheduled'}{' '}
-                · {strictnessLabels[attempt.strictness] ?? attempt.strictness}
+        >
+            <span aria-hidden="true">
+                {shown}
+                <span className="text-3xl sm:text-4xl">%</span>
             </span>
         </p>
     );
 }
 
-// A pass on meaning didn't reach the score needed on words, so show the one it
-// did reach.
-function scoreBar({ accuracy, threshold, meaning }: Attempt) {
-    return passedOnMeaning(meaning) &&
-        meaning?.kept != null &&
-        meaning.min_kept != null
-        ? {
-              score: meaning.kept,
-              measure: 'of the meaning kept',
-              threshold: meaning.min_kept,
-          }
-        : { score: accuracy, threshold };
+// Every verse or card at a glance, each linking to its marks.
+function Strip({
+    units,
+    cards,
+}: {
+    units: Array<UnitResult & { skipped: boolean }>;
+    cards: boolean;
+}) {
+    return (
+        <nav aria-label={cards ? 'Each card' : 'Each verse'}>
+            <ol className="flex flex-wrap gap-1.5">
+                {units.map((unit, index) => (
+                    <li key={unit.attempt_id}>
+                        <a
+                            href={`#${anchor(index)}`}
+                            title={unit.summary ?? undefined}
+                            className={cn(
+                                'flex min-w-14 flex-col items-center rounded-sm border bg-card px-2 py-1.5 transition-colors hover:bg-accent',
+                                unit.grade === 'again' &&
+                                    'border-word-wrong/60',
+                            )}
+                        >
+                            <span className="text-xs text-muted-foreground">
+                                {cards ? index + 1 : short(unit.label)}
+                            </span>
+                            <span
+                                className={cn(
+                                    'font-pencil text-lg leading-tight tabular-nums',
+                                    unit.grade === 'again'
+                                        ? 'text-word-wrong'
+                                        : 'text-grade-easy',
+                                )}
+                            >
+                                {unit.skipped ? '—' : unit.score}
+                            </span>
+                            <span className="sr-only">
+                                {unit.skipped
+                                    ? 'skipped'
+                                    : `${unit.score}%, ${unit.grade}`}
+                            </span>
+                        </a>
+                    </li>
+                ))}
+            </ol>
+        </nav>
+    );
 }
 
-function marksOf({ words, meaning }: Attempt) {
-    return toMarks(words, passedClauses(meaning));
+// Verses, or lines of a creed, read as one text on one card, numbered.
+function TextResult({
+    units,
+    reference,
+}: {
+    units: Array<UnitResult & { skipped: boolean }>;
+    reference: string;
+}) {
+    const several = units.length > 1;
+    const placed = units.map((unit) =>
+        unit.text === null ? null : toMarks(unit.text, unit.notes, unit.hinted),
+    );
+    const said = units
+        .map((unit) => unit.said)
+        .filter(Boolean)
+        .join(' ');
+
+    return (
+        <section className="space-y-6">
+            <IndexCard
+                reference={reference}
+                marked
+                footer={
+                    <div className="w-full font-sans text-base text-foreground">
+                        <WhatYouSaid
+                            said={said}
+                            notes={units.flatMap((unit) => unit.notes)}
+                        />
+                    </div>
+                }
+            >
+                {units.map((unit, index) => {
+                    const marks = placed[index];
+
+                    return (
+                        <span
+                            key={unit.attempt_id}
+                            id={anchor(index)}
+                            className="scroll-mt-24"
+                        >
+                            {several && (
+                                <sup className="mr-1 font-sans text-xs font-semibold text-muted-foreground">
+                                    {short(unit.label)}
+                                </sup>
+                            )}
+                            {marks ? (
+                                <ResultWords marks={marks.marks} />
+                            ) : (
+                                <span className="font-sans text-base text-muted-foreground">
+                                    This text couldn’t be loaded, but the notes
+                                    below show what differed.
+                                </span>
+                            )}{' '}
+                        </span>
+                    );
+                })}
+            </IndexCard>
+
+            <div className="space-y-5">
+                {units.map((unit) => {
+                    if (unit.notes.length === 0) {
+                        return null;
+                    }
+
+                    return (
+                        <div key={unit.attempt_id} className="space-y-1">
+                            {several && (
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                                    <h2 className="font-semibold">
+                                        {unit.label}
+                                    </h2>
+                                    <span className="text-sm text-muted-foreground tabular-nums">
+                                        {unit.skipped
+                                            ? 'Skipped'
+                                            : `${unit.score}%`}
+                                    </span>
+                                </div>
+                            )}
+                            {several && unit.summary && (
+                                <MarginNote
+                                    passed={unit.grade !== 'again'}
+                                    className="text-lg"
+                                >
+                                    {unit.summary}
+                                </MarginNote>
+                            )}
+                            <Notes notes={unit.notes} />
+                        </div>
+                    );
+                })}
+            </div>
+        </section>
+    );
 }
 
-function cardId(index: number) {
+function CardResult({
+    unit,
+    reference,
+    id,
+}: {
+    unit: UnitResult & { skipped: boolean };
+    reference: string;
+    id: string;
+}) {
+    const placed =
+        unit.text === null ? null : toMarks(unit.text, unit.notes, unit.hinted);
+    const passed = unit.grade !== 'again';
+
+    return (
+        <div id={id} className="scroll-mt-24 space-y-2">
+            <IndexCard
+                reference={reference}
+                prompt={unit.prompt && <h2>{unit.prompt}</h2>}
+                score={unit.skipped ? undefined : `${unit.score}%`}
+                passed={passed}
+                marked
+                footer={
+                    <div className="w-full space-y-3 font-sans text-base text-foreground">
+                        {unit.summary && (
+                            <MarginNote passed={passed} className="text-lg">
+                                {unit.summary}
+                            </MarginNote>
+                        )}
+                        {unit.skipped ? (
+                            <p className="text-sm text-muted-foreground">
+                                You didn’t answer this card.
+                            </p>
+                        ) : (
+                            <WhatYouSaid said={unit.said} notes={unit.notes} />
+                        )}
+                        <Notes notes={unit.notes} />
+                    </div>
+                }
+            >
+                {placed ? (
+                    <ResultWords marks={placed.marks} />
+                ) : (
+                    <span className="font-sans text-base text-muted-foreground">
+                        This text couldn’t be loaded, but the notes below show
+                        what differed.
+                    </span>
+                )}
+            </IndexCard>
+        </div>
+    );
+}
+
+function Actions({
+    next,
+    again,
+    back,
+    remaining,
+}: {
+    next: Next | null;
+    again: { units: number[] };
+    back: { label: string; url: string };
+    remaining: number;
+}) {
+    return (
+        <div className="flex flex-wrap items-center gap-3">
+            {next && (
+                <Button asChild>
+                    <Link href={recite({ query: { ...next.query, start: 1 } })}>
+                        Next: {next.title}
+                    </Link>
+                </Button>
+            )}
+            <Button asChild variant={next ? 'outline' : 'default'}>
+                <Link href={recite({ query: again })}>Recite again</Link>
+            </Button>
+            <Button asChild variant="ghost">
+                <Link href={next ? dashboard() : back.url}>
+                    {next ? 'Back to today' : back.label}
+                </Link>
+            </Button>
+            {remaining > 0 && (
+                <span className="text-sm text-muted-foreground">
+                    {remaining} still due today
+                </span>
+            )}
+        </div>
+    );
+}
+
+function nextReview(units: UnitResult[]) {
+    const dates = units
+        .map((unit) => unit.next_due_on)
+        .filter((date): date is string => date !== null)
+        .sort();
+
+    if (dates.length === 0) {
+        return 'Not scheduled';
+    }
+
+    return dates[0] === dates[dates.length - 1]
+        ? `Next review ${formatDate(dates[0])}`
+        : `Next reviews from ${formatDate(dates[0])}`;
+}
+
+// "Psalm 23:4" → "4"; "Questions 1–10, card 3" → "3".
+function short(label: string) {
+    const match = /(\d+)\s*$/.exec(label);
+
+    return match ? match[1] : label;
+}
+
+function anchor(index: number) {
     return `part-${index + 1}`;
-}
-
-function title({ label, prompt, source }: Attempt, translation: string | null) {
-    // A card shows its question below this.
-    const name = prompt !== null ? source : label;
-
-    return withTranslation(name ?? 'Your recitation', translation);
-}
-
-function verdict(attempt: Attempt) {
-    const { grade, errors, meaning } = attempt;
-
-    if (meaning?.outcome === 'overturned') {
-        return 'The meaning changed.';
-    }
-
-    if (errors === 0 || !gradedOnMeaning(meaning)) {
-        return verdicts[grade];
-    }
-
-    return verdictsOnMeaning[grade];
-}
-
-function passed({ grade }: Attempt) {
-    return grade !== 'again';
-}
-
-function status(unit: UnitAttempt) {
-    const { skipped, out_of_order } = unit;
-
-    if (skipped) {
-        return 'Skipped';
-    }
-
-    // Rewording isn't a mistake.
-    const { reworded } = tally(marksOf(unit));
-    const errors = unit.errors - reworded;
-
-    if (errors === 0 && reworded > 0) {
-        return 'In your own words';
-    }
-
-    const mistakes =
-        errors === 0
-            ? 'No mistakes'
-            : `${errors} ${errors === 1 ? 'mistake' : 'mistakes'}`;
-
-    return out_of_order ? `${mistakes}, out of order` : mistakes;
-}
-
-function score({ target_words, errors }: Attempt) {
-    return `${Math.max(target_words - errors, 0)}/${target_words}`;
 }

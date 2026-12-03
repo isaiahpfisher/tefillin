@@ -3,7 +3,6 @@
 namespace App\Library;
 
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\Section;
 use App\Models\Unit;
 use App\Scheduling\Scheduler;
@@ -16,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * start with no history.
  *
  * An item that's gone from the list is deleted if it was never practiced. If it
- * was, it's archived, so past recitations still count on the progress views.
+ * was, it's retired out of sight, so past recitations still count on the progress views.
  */
 class UpdateDocument
 {
@@ -37,7 +36,6 @@ class UpdateDocument
             $units = $existing->flatMap(fn (Section $section) => $section->units)->keyBy('id');
             $kept = [];
             $keptSections = [];
-            $saved = [];
 
             foreach ($sections as $s => $data) {
                 $section = $existing->firstWhere('id', $data['id'] ?? null)
@@ -45,7 +43,6 @@ class UpdateDocument
 
                 $section->fill(['title' => $data['title'] ?? null, 'position' => $s + 1])->save();
                 $keptSections[] = $section->id;
-                $saved[] = $section;
 
                 foreach ($data['units'] as $u => $unitData) {
                     $unit = $units->get($unitData['id'] ?? 0)
@@ -70,56 +67,23 @@ class UpdateDocument
                 $this->retire($unit);
             }
 
-            foreach ($saved as $section) {
-                $this->syncPassage($document, $section);
-            }
-
             foreach ($existing->whereNotIn('id', $keptSections) as $section) {
-                $this->syncPassage($document, $section);
 
-                // Deleting a section would take its archived items and passage,
-                // and their history, with it. Empty sections aren't shown.
-                if (! $section->units()->exists() && ! Passage::where('section_id', $section->id)->exists()) {
+                // Deleting a section would take its retired cards, and their
+                // history, with it. Empty sections aren't shown.
+                if (! $section->units()->exists()) {
                     $section->delete();
                 }
             }
         });
     }
 
-    /**
-     * Like a Bible chapter, a section of two or more items is also a passage.
-     */
-    private function syncPassage(Document $document, Section $section): void
-    {
-        $units = $section->units()->active()->pluck('id');
-        $passage = Passage::where('section_id', $section->id)->first();
-
-        if ($units->count() < 2) {
-            if ($passage !== null) {
-                $this->retire($passage);
-            }
-
-            return;
-        }
-
-        $passage ??= Passage::create(['user_id' => $document->user_id, 'section_id' => $section->id]);
-        $passage->forceFill(['archived_at' => null])->save();
-
-        $members = [];
-
-        foreach ($units->values() as $index => $id) {
-            $members[$id] = ['position' => $index + 1];
-        }
-
-        $passage->units()->sync($members);
-    }
-
-    private function retire(Unit|Passage $item): void
+    private function retire(Unit $item): void
     {
         if ($item->attempts()->exists()) {
             $item->forceFill(['archived_at' => now()])->save();
         } else {
-            $this->items->deleteForever([$item]);
+            $this->items->deleteUnits([$item]);
         }
     }
 }

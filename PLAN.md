@@ -124,13 +124,54 @@ Working plan for scaffolding the app described in [spec.md](spec.md). Each chunk
 - [x] 8.16 Custom text sections can be added, started at any item, and combined in the editor. Collections link to it, and combining keeps all history
 - [x] 8.17 Westminster Shorter Catechism and four creeds built in, like the KJV (§4.5)
 
-## Later
+## Phase 9 — Claude grading and a simpler library (branch `different-comparison`)
 
-- Changing a passage's translation (§4.1): there's only one translation while ESV is off, so build it when a second is added.
+Grading by word alignment, strictness levels, and the local meaning model was hard to predict and hard to explain. Claude now grades, and the library is cut down to the Bible and texts (spec v2.0).
+
+- [x] 9.1 `Judge` interface with `ClaudeJudge` (Anthropic PHP SDK, `claude-opus-5-5`, structured JSON output, cached instructions in `resources/prompts/judge.md`) and `FakeJudge`. `CLAUDE_DRIVER` picks one, defaulting to `claude` when `CLAUDE_API_KEY` is set. Tests always use the fake
+- [x] 9.2 Verdicts: a 0–100 score per verse or card, what was said for it, a summary, and notes (changed, missed, added, moved; counted or not). Stored on attempts in place of the word comparison
+- [x] 9.3 `php artisan judge:eval` checks Claude against labelled cases in `tests/Fixtures/judge/cases.json`
+- [x] 9.4 Strictness, Meaning mode, `meaning-service/`, and the homophone and function-word lists removed. The aligner only follows along live
+- [x] 9.5 Passages and collections removed. Each verse and card has one schedule; a chapter or section is recited together but graded per item
+- [x] 9.6 Built-in creeds and catechisms became starter texts, copied into an ordinary document
+- [x] 9.7 Home: the next item due as a deck with one button, a streak and memorized count, and one-click first verses
+- [x] 9.8 Library: chapters and texts as tiles with a memory bar; one page per chapter or text to recite all, what's due, picked items, or one
+- [x] 9.9 Add page with tabs for the Bible, creeds and catechisms, and your own text
+- [x] 9.10 Recite: the words heard, a progress line, and a mic meter. Results: a stamped score, a pencil margin note, marks placed from Claude's notes, and every note listed
+- [x] 9.11 Demo seeder rebuilt with real Claude-shaped verdicts
+
+**Assumptions made without asking** (revisit any of them):
+
+- Default passing score is 85%, Good from 90%, Easy from 98%. Claude is forgiving, so 95% would fail too much.
+- Each hinted word costs its share of the verse or card (100 ÷ words), applied after Claude's score.
+- Effort is `low` (`CLAUDE_EFFORT`): grading is short and well specified, and it keeps results fast and cheap.
+- If Claude fails, nothing is graded; the transcript is kept so trying again doesn't transcribe twice.
+- Existing passages, collections, and strictness settings are dropped by the migration. Verses and their history are kept.
+- A recitation covers one chapter or one section, as before.
+- Claude sees the transcript and the text, never the audio. The privacy page and landing page say so.
+
+## Phase 10 — ESV
+
+- [x] 10.1 ESV turns on when `ESV_API_KEY` is set (`ESV_ENABLED=false` turns it off)
+- [x] 10.2 Crossway's terms: one- and two-chapter books exempt from the half-book limit; the limit checked on every request; 60 a minute, 1,000 an hour, 5,000 a day for the whole app; at most 500 verses cached across recitations
+- [x] 10.3 Notice on the recite screen too (hints show ESV words), "(ESV)" after a chapter's translation name, and a public copyright page with Crossway's full notice
+- [x] 10.4 The demo's ESV texts are labelled "(ESV)", so they show the notice
+
+**Assumptions:** the exemption for short books covers display as well as requests. Sending ESV text to Anthropic for grading isn't addressed by the terms, so it's allowed for now; ask Crossway before a public launch.
+
+## Phase 11 — Grading mode
+
+- [x] 11.1 Settings: grade on **Word for word** or **Meaning** (§5.10). The passing score is what makes it easier or harder
+- [x] 11.2 Word for word never calls Claude: `WordForWord` runs the word aligner at Verbatim strictness and writes notes shaped like Claude's, so results, marks and trouble words work the same
+- [x] 11.3 Claude grades Meaning only, and its instructions and `judge:eval` cases are for meaning
+- [x] 11.4 A recitation keeps the mode it started with; the recite and results screens say which
+- [x] 11.5 The demo account grades for meaning, since its verdicts are written as Claude's
+
+**Assumptions:** Word for word is the default. Its score is the share of words right, less one per word added, with no extra weight for a word that changes the meaning. Homophones the transcriber can't tell apart (son/sun), restarts, and a reference or question read aloud stay free, since they aren't wording mistakes. A self-correction ("eternal, sorry, everlasting") counts. One passing score applies to both modes.
+
+## Later
 
 - ESV cache: `ESV_CACHE_STORE` defaults to `file`, which is on disk for the length of a recitation. Use an in-memory store (e.g. Redis) in production to match §4.3.
 - Live abuse: streaming doesn't count toward the quota, so someone could start a session and only stream. Each stream URL needs a request to our server, which is rate-limited, and tokens are single-use, but a token's stream isn't capped by us. Consider a per-session limit on stream URLs, or counting stream time toward the quota.
-- Short ESV books: Jude, Philemon, Obadiah, 2–3 John, and Haggai 2 exceed the per-passage limit. Left as-is for now (could suggest splitting them).
-- ESV fetch batching: `UnitText` requests lowest-to-highest verse in a chapter, which can exceed the per-request limit (e.g. Jude 1 and 25 together). Fetch contiguous groups within the limit.
-- Tune self-correction detection and homophones against the test set (§5.2). A single extra word before a correct word is currently treated as a self-correction.
-- JSON export/import (§9.2), more public-domain imports (WEB, BSB), per-translation versification (e.g. ESV has 3 John 1:15 and Rev 12:18; ESV omits some verses like Matt 17:21), homophone generation from CMU dict, a tuning test set, swapping in real keys.
+- JSON export/import (§9.2), more public-domain imports (WEB, BSB), per-translation versification (e.g. ESV has 3 John 1:15 and Rev 12:18; ESV omits some verses like Matt 17:21), more `judge:eval` cases from real recitations, swapping in real keys.
+- Claude credit: the API account had no credit while this was built, so `judge:eval` hasn't been run against the real model yet.

@@ -1,10 +1,10 @@
 <?php
 
 use App\Enums\Grade;
-use App\Enums\Strictness;
+use App\Enums\GradingMode;
+use App\Grading\Judge\RecitationJudge;
 use App\Library\CreateDocument;
 use App\Models\Attempt;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\TranscriptionUsage;
 use App\Models\Unit;
@@ -24,24 +24,26 @@ const CARDS = [
 ];
 
 beforeEach(function () {
-    $this->user = User::factory()->create(['strictness' => Strictness::Verbatim]);
+    $this->user = User::factory()->create();
     $this->actingAs($this->user);
 
     $this->transcriber = new FakeTranscriber;
     $this->app->instance(Transcriber::class, $this->transcriber);
+    $this->judge = app(RecitationJudge::class);
 
     app(CreateDocument::class)($this->user, 'Catechism', [[
         'title' => 'Part one',
         'units' => collect(CARDS)->map(fn (string $answer, string $prompt) => ['prompt' => $prompt, 'recitation_text' => $answer])->values()->all(),
     ]]);
 
-    $this->passage = Passage::sole();
     $this->units = Unit::orderBy('position')->get();
 });
 
-function startCards(array $target): RecitationSession
+function startCards(?array $unitIds = null): RecitationSession
 {
-    return RecitationSession::findOrFail(cardPost(route('recitations.store'), $target)->assertCreated()->json('id'));
+    $unitIds ??= test()->units->pluck('id')->all();
+
+    return RecitationSession::findOrFail(cardPost(route('recitations.store'), ['unit_ids' => $unitIds])->assertCreated()->json('id'));
 }
 
 function cardPost(string $url, array $data = []): TestResponse
@@ -66,44 +68,69 @@ function finishCards(RecitationSession $session, int $answered): TestResponse
 }
 
 test('answering every card perfectly passes, even after reading each question aloud', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
+    $said = [];
 
     foreach (array_keys(CARDS) as $card => $prompt) {
-        answerCard($session, $card, $prompt.' '.CARDS[$prompt])->assertOk();
+        $said[] = $prompt.' '.CARDS[$prompt];
+        answerCard($session, $card, $said[$card])->assertOk();
     }
 
-    expect(Attempt::count())->toBe(0);
+    expect(Attempt::count())->toBe(0)
+        ->and($this->judge->calls)->toBe([]);
 
     finishCards($session, 3)->assertOk()
-        ->assertJsonPath('passage.grade', 'easy')
-        ->assertJsonPath('passage.errors', 0)
+        ->assertJsonPath('grade', 'easy')
+        ->assertJsonPath('units.0.grade', 'easy')
+        ->assertJsonPath('units.1.grade', 'easy')
+        ->assertJsonPath('units.2.grade', 'easy')
         ->assertJsonPath('units.1.prompt', 'What is God?')
-        ->assertJsonPath('units.1.source', 'Catechism')
-        // Still shown as said, but not as a mistake.
-        ->assertJsonPath('units.1.words.0.spoken', 'What is God?')
-        ->assertJsonPath('units.1.words.0.forgiveness', 'prompt')
-        ->assertJsonPath('units.1.words.0.counts', false)
+        ->assertJsonPath('units.1.label', 'What is God?')
+        ->assertJsonPath('source', 'Catechism')
         ->assertJsonPath('unanswered', 0);
 
-    // The whole recitation has a transcript; the cards within it don't.
-    expect(Attempt::whereNotNull('transcript')->count())->toBe(1)
-        ->and(Attempt::count())->toBe(4)
+    // Word for word is graded here, never by Claude.
+    expect($this->judge->calls)->toBe([]);
+
+    expect(Attempt::count())->toBe(3)
         ->and($session->fresh()->answers)->toBeNull()
         ->and(TranscriptionUsage::sole()->seconds)->toBe(12.0);
 });
 
-test('reading a single question aloud does not count against its answer', function () {
-    $session = startCards(['unit_ids' => [$this->units[0]->id]]);
-    $this->transcriber->push(array_key_first(CARDS).' '.CARDS[array_key_first(CARDS)]);
+test('in Meaning mode the cards are judged together, each against what was said for it', function () {
+    $this->user->update(['grading_mode' => GradingMode::Meaning]);
+    $session = startCards();
+    $said = [];
+
+    foreach (array_keys(CARDS) as $card => $prompt) {
+        $said[] = $prompt.' '.CARDS[$prompt];
+        answerCard($session, $card, $said[$card])->assertOk();
+    }
+
+    finishCards($session, 3)->assertOk();
+
+    expect($this->judge->calls)->toHaveCount(1)
+        ->and($this->judge->calls[0]['said'])->toBe($said)
+        ->and(array_column($this->judge->calls[0]['items'], 'label'))->toBe(array_keys(CARDS))
+        ->and(array_column($this->judge->calls[0]['items'], 'text'))->toBe(array_values(CARDS));
+});
+
+test('a single card recited in one recording is judged on the whole transcript', function () {
+    $said = array_key_first(CARDS).' '.CARDS[array_key_first(CARDS)];
+    $session = startCards([$this->units[0]->id]);
+    $this->transcriber->push($said);
 
     cardPost(route('recitations.finish', $session), ['audio' => UploadedFile::fake()->create('answer.webm', 10, 'audio/webm')])
         ->assertOk()
         ->assertJsonPath('units.0.grade', 'easy')
-        ->assertJsonPath('units.0.words.0.spoken', 'What is the chief end of man?');
+        // Apostrophes come back straight.
+        ->assertJsonPath('units.0.said', str_replace('’', "'", $said));
+
+    expect($this->judge->calls)->toBe([]);
 });
 
 test('a wrong answer only affects its own card', function () {
-    $session = startCards(['unit_ids' => $this->units->pluck('id')->all()]);
+    $session = startCards();
 
     answerCard($session, 0, CARDS['What is the chief end of man?']);
     // Word for word, the next card's answer.
@@ -113,12 +140,12 @@ test('a wrong answer only affects its own card', function () {
     $results = finishCards($session, 3)->assertOk()->json();
 
     expect(array_column($results['units'], 'grade'))->toBe(['easy', 'again', 'easy'])
-        ->and(array_column($results['units'], 'out_of_order'))->toBe([false, false, false])
+        ->and(array_column($results['units'], 'skipped'))->toBe([false, false, false])
         ->and(Attempt::pluck('transcript')->unique())->toHaveCount(2);
 });
 
 test('a card the user did not know is missed, and nothing is transcribed', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
 
     answerCard($session, 0, CARDS['What is the chief end of man?']);
     answerCard($session, 1, null)->assertOk();
@@ -128,28 +155,27 @@ test('a card the user did not know is missed, and nothing is transcribed', funct
 
     expect(array_column($results['units'], 'grade'))->toBe(['easy', 'again', 'easy'])
         ->and(array_column($results['units'], 'skipped'))->toBe([false, true, false])
-        ->and($results['passage']['grade'])->toBe('again')
+        ->and($results['units'][1]['said'])->toBe('')
         ->and($this->transcriber->calls())->toHaveCount(2);
 });
 
 test('stopping early grades only the cards that were answered', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
     answerCard($session, 0, CARDS['What is the chief end of man?']);
 
     finishCards($session, 1)->assertOk()
-        ->assertJsonPath('passage', null)
         ->assertJsonCount(1, 'units')
         ->assertJsonPath('unanswered', 2);
 
     expect($this->units[0]->reviewState()->exists())->toBeTrue()
         ->and($this->units[1]->reviewState()->exists())->toBeFalse()
-        ->and($this->passage->reviewState()->exists())->toBeFalse();
+        ->and(Attempt::count())->toBe(1);
 
     $this->get(route('recitations.show', $session))->assertOk();
 });
 
 test('nothing is graded while an answer is missing', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
     answerCard($session, 0, 'Man’s chief end');
     answerCard($session, 2, 'There is but one only');
 
@@ -157,11 +183,12 @@ test('nothing is graded while an answer is missing', function () {
     finishCards($session, 4)->assertConflict();
 
     expect(Attempt::count())->toBe(0)
+        ->and($this->judge->calls)->toBe([])
         ->and($session->fresh()->isCompleted())->toBeFalse();
 });
 
 test('a failed transcription can be retried, and a repeat changes nothing', function () {
-    $session = startCards(['unit_ids' => $this->units->pluck('id')->all()]);
+    $session = startCards();
     $audio = fn () => ['audio' => UploadedFile::fake()->create('answer.webm', 10, 'audio/webm')];
 
     $this->transcriber->pushFailure();
@@ -175,22 +202,20 @@ test('a failed transcription can be retried, and a repeat changes nothing', func
         ->and(TranscriptionUsage::sole()->seconds)->toBe(4.0);
 });
 
-test('live feedback follows one card, and shows its question without judging it', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+test('live feedback follows one card, and does not count its question as the answer', function () {
+    $session = startCards();
     $live = fn (string $said, int $card) => cardPost(route('recitations.live', $session), ['transcript' => $said, 'card' => $card])->assertOk();
 
-    $live('What is', 1)->assertExactJson(['judgments' => [['status' => 'ignored', 'text' => 'What is']], 'reached_end' => false]);
-    $live('What is God? God is', 1)
-        ->assertJsonPath('judgments.0', ['status' => 'ignored', 'text' => 'What is God?'])
-        ->assertJsonPath('judgments.1', ['status' => 'correct', 'text' => 'God'])
-        ->assertJsonCount(3, 'judgments');
+    expect($live('What is', 1)->json())->toEqual(['progress' => 0, 'reached_end' => false]);
+    // Two of the answer's eight words.
+    expect($live('What is God? God is', 1)->json())->toEqual(['progress' => 0.25, 'reached_end' => false]);
     $live(CARDS['What is God?'], 1)->assertJsonPath('reached_end', true);
     $live(CARDS['What is God?'], 0)->assertJsonPath('reached_end', false);
     cardPost(route('recitations.live', $session), ['transcript' => 'God', 'card' => 3])->assertUnprocessable();
 });
 
 test('hints stay within the current card and count against it', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
     $hint = fn (int $card) => cardPost(route('recitations.hint', $session), ['card' => $card])->assertOk()->json('word');
 
     expect($hint(1))->toBe('God')->and($hint(1))->toBe('is');
@@ -207,12 +232,14 @@ test('hints stay within the current card and count against it', function () {
 
     $results = finishCards($session, 3)->json();
 
-    expect(array_column($results['units'], 'errors'))->toBe([0, 8, 1])
-        ->and($results['units'][0]['grade'])->toBe(Grade::Easy->value);
+    // Each hint costs its share of the card: all eight of the second, one of the third's ten.
+    expect(array_column($results['units'], 'hinted'))->toBe([[], ['God', 'is', 'a', 'Spirit,', 'infinite,', 'eternal,', 'and', 'unchangeable.'], ['There']])
+        ->and(array_column($results['units'], 'score'))->toEqual([100, 0, 90])
+        ->and(array_column($results['units'], 'grade'))->toBe([Grade::Easy->value, Grade::Again->value, Grade::Good->value]);
 });
 
 test('someone else cannot answer, and a card must exist', function () {
-    $session = startCards(['passage_id' => $this->passage->id]);
+    $session = startCards();
 
     answerCard($session, 3, 'There is no fourth card')->assertNotFound();
     cardPost(route('recitations.answer', [$session, 0]))->assertUnprocessable();

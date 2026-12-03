@@ -2,49 +2,19 @@ import {
     WordAdded,
     WordAllowed,
     WordChanged,
-    WordGap,
     WordMissed,
 } from '@/components/index-card';
 import type { Mark } from '@/lib/marks';
-import type { Judgment } from '@/lib/recitation-run';
-import { cn } from '@/lib/utils';
 
 const LONGEST_ADDITION = 4;
 
-const liveClasses = {
-    correct: '',
-    wrong: 'word-unmatched',
-    ignored: 'text-muted-foreground',
-    hinted: 'bg-hint px-0.5 text-hint-foreground',
-};
-
-// While reciting: only what was said, with no corrections (§6.3).
-export function LiveWords({ judgments }: { judgments: Judgment[] }) {
-    return (
-        <>
-            {judgments.map((judgment, index) => (
-                <span key={index}>
-                    {judgment.status === 'skipped' ? (
-                        <WordGap />
-                    ) : (
-                        <span className={cn(liveClasses[judgment.status])}>
-                            {judgment.text}
-                        </span>
-                    )}{' '}
-                </span>
-            ))}
-        </>
-    );
-}
-
-// After reciting: the full text, marked up (§6.5).
+// After reciting: the full text, marked up (§6.5). The text always reads as
+// written; what was said instead sits above it.
 export function ResultWords({ marks }: { marks: Mark[] }) {
     return (
         <>
             {marks.map((mark, index) => (
-                <span key={index}>
-                    <ResultWord mark={mark} />{' '}
-                </span>
+                <ResultWord key={index} mark={mark} />
             ))}
         </>
     );
@@ -57,9 +27,18 @@ function ResultWord({ mark }: { mark: Mark }) {
         case 'missed':
             return <WordMissed>{text}</WordMissed>;
         case 'changed':
-            return <WordChanged said={said ?? ''}>{text}</WordChanged>;
+            return text === '' ? (
+                <WordAdded>{shorten(said ?? '')}</WordAdded>
+            ) : (
+                <WordChanged said={shorten(said ?? '')}>{text}</WordChanged>
+            );
         case 'added':
-            return <WordAdded>{shorten(said ?? '')}</WordAdded>;
+            return (
+                <>
+                    {' '}
+                    <WordAdded>{shorten(said ?? '')}</WordAdded>{' '}
+                </>
+            );
         case 'hinted':
             return (
                 <span className="bg-hint box-decoration-clone px-0.5 text-hint-foreground">
@@ -68,12 +47,19 @@ function ResultWord({ mark }: { mark: Mark }) {
                     <span className="sr-only">)</span>
                 </span>
             );
-        case 'reworded':
-        case 'forgiven':
+        case 'allowed':
             return text === '' ? (
-                <WordAdded counts={false}>{shorten(said ?? '')}</WordAdded>
+                <>
+                    {' '}
+                    <WordAdded counts={false}>
+                        {shorten(said ?? '')}
+                    </WordAdded>{' '}
+                </>
             ) : (
-                <WordAllowed said={said} reworded={kind === 'reworded'}>
+                <WordAllowed
+                    said={said ? shorten(said) : null}
+                    reworded={false}
+                >
                     {text}
                 </WordAllowed>
             );
@@ -82,8 +68,8 @@ function ResultWord({ mark }: { mark: Mark }) {
     }
 }
 
-// What was added stays on one line above the text, so a long stretch would run
-// off the card. What to work on has all of it.
+// What was said stays on one line above the text, so a long stretch would run
+// off the card. The notes have all of it.
 function shorten(said: string) {
     const words = said.split(' ');
     const shown = LONGEST_ADDITION - 1;

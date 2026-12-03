@@ -3,7 +3,6 @@
 namespace App\Scheduling;
 
 use App\Enums\Grade;
-use App\Models\Passage;
 use App\Models\ReviewState;
 use App\Models\Unit;
 use App\Support\PracticeDay;
@@ -22,7 +21,7 @@ class Scheduler
 {
     public function __construct(private Fsrs $fsrs) {}
 
-    public function record(Unit|Passage $item, Grade $grade, ?CarbonInterface $at = null): ReviewState
+    public function record(Unit $item, Grade $grade, ?CarbonInterface $at = null): ReviewState
     {
         $day = PracticeDay::containing($at ?? now(), $item->user->timezone);
 
@@ -61,7 +60,7 @@ class Scheduler
      * The edit screen's "Reset schedule": the item starts fresh on its next
      * recitation (§4.5). History is kept.
      */
-    public function reset(Unit|Passage $item): void
+    public function reset(Unit $item): void
     {
         $item->reviewState()->delete();
     }

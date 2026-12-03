@@ -24,7 +24,7 @@ class PracticeController extends Controller
             'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
             'settings' => [
                 'default_translation_id' => $user->defaultTranslation()?->id,
-                'strictness' => $user->strictness->value,
+                'grading_mode' => $user->grading_mode->value,
                 'threshold' => $user->threshold,
                 'live_feedback' => $user->live_feedback,
                 'auto_end_seconds' => $user->auto_end_seconds,

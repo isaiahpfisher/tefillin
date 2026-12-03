@@ -3,16 +3,14 @@
 namespace App\Library;
 
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\Section;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Saves a reviewed custom text (§4.5). As with a Bible chapter, a section of
- * two or more units also becomes a passage. Nothing is scheduled until it's
- * first recited (§3.3), so an unused passage never comes due.
+ * Saves a reviewed text (§4.5): sections of cards, like chapters of verses.
+ * Nothing is scheduled until it's first recited (§3.3).
  */
 class CreateDocument
 {
@@ -43,10 +41,8 @@ class CreateDocument
             'position' => $position,
         ]);
 
-        $members = [];
-
         foreach ($data['units'] as $index => $unit) {
-            $created = Unit::create([
+            Unit::create([
                 'user_id' => $user->id,
                 'section_id' => $section->id,
                 'position' => $index + 1,
@@ -54,13 +50,6 @@ class CreateDocument
                 'recitation_text' => $unit['recitation_text'],
             ]);
 
-            $members[$created->id] = ['position' => $index + 1];
-        }
-
-        if (count($members) >= 2) {
-            Passage::create(['user_id' => $user->id, 'section_id' => $section->id])
-                ->units()
-                ->sync($members);
         }
     }
 }

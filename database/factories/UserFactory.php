@@ -2,7 +2,6 @@
 
 namespace Database\Factories;
 
-use App\Enums\Strictness;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -29,8 +28,7 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'timezone' => 'UTC',
-            'strictness' => Strictness::Standard,
-            'threshold' => 95,
+            'threshold' => 85,
             'live_feedback' => true,
             'auto_end_seconds' => 2,
             'stall_seconds' => 15,

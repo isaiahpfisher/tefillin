@@ -1,6 +1,8 @@
 import { Form, Head } from '@inertiajs/react';
 import PracticeController from '@/actions/App/Http/Controllers/Settings/PracticeController';
-import { GradingFields } from '@/components/grading-fields';
+import { GradingModeField } from '@/components/grading-mode';
+import type { GradingMode } from '@/components/grading-mode';
+import { PassingScore } from '@/components/passing-score';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -20,7 +22,7 @@ type Props = {
     translations: { id: number; code: string; name: string }[];
     settings: {
         default_translation_id: number | null;
-        strictness: 'verbatim' | 'standard' | 'meaning';
+        grading_mode: GradingMode;
         threshold: number;
         live_feedback: boolean;
         auto_end_seconds: number;
@@ -104,16 +106,15 @@ export default function Practice({ translations, settings, usage }: Props) {
                                 />
                             )}
 
-                            <GradingFields
-                                strictness={settings.strictness}
-                                threshold={settings.threshold}
-                                errors={errors}
+                            <GradingModeField
+                                mode={settings.grading_mode}
+                                error={errors.grading_mode}
                             />
 
-                            <p className="text-sm text-muted-foreground">
-                                Items in a collection use that collection’s
-                                strictness and score instead.
-                            </p>
+                            <PassingScore
+                                threshold={settings.threshold}
+                                error={errors.threshold}
+                            />
 
                             <div className="grid gap-2">
                                 <div className="flex items-start gap-3">
@@ -129,10 +130,10 @@ export default function Practice({ translations, settings, usage }: Props) {
                                             Show live feedback
                                         </Label>
                                         <p className="text-sm text-muted-foreground">
-                                            Mark your words as you recite. If
-                                            this is off, you’ll see your marks
-                                            only at the end, and you’ll need to
-                                            end each recitation yourself.
+                                            See the words heard and how far
+                                            through you are as you recite. If
+                                            this is off, you’ll need to end each
+                                            recitation yourself.
                                         </p>
                                     </div>
                                 </div>

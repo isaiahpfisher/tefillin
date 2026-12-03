@@ -62,7 +62,6 @@
     --color-hint: var(--hint);
     --color-hint-foreground: var(--hint-foreground);
     --color-word-wrong: var(--word-wrong);
-    --color-word-skipped: var(--word-skipped);
     --color-word-missed: var(--word-missed);
     --color-grade-again: var(--grade-again);
     --color-grade-hard: var(--grade-hard);
@@ -103,7 +102,6 @@
     --hint: oklch(0.91 0.14 102);
     --hint-foreground: oklch(0.28 0.05 262);
     --word-wrong: oklch(0.52 0.2 27);
-    --word-skipped: oklch(0.6 0.03 250);
     --word-missed: oklch(0.94 0.035 25);
     --grade-again: oklch(0.52 0.2 27);
     --grade-hard: oklch(0.52 0.12 65);
@@ -141,7 +139,6 @@
     --hint: oklch(0.84 0.13 100);
     --hint-foreground: oklch(0.22 0.03 255);
     --word-wrong: oklch(0.75 0.15 25);
-    --word-skipped: oklch(0.62 0.03 250);
     --word-missed: oklch(0.36 0.06 25);
     --grade-again: oklch(0.75 0.15 25);
     --grade-hard: oklch(0.8 0.12 75);
@@ -240,5 +237,76 @@
         color: var(--word-wrong);
         text-decoration: underline wavy 1.5px;
         text-underline-offset: 0.2em;
+    }
+}
+
+/* The score, pressed onto the page like a rubber stamp. */
+@keyframes stamp {
+    0% {
+        opacity: 0;
+        transform: scale(1.8) rotate(-14deg);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(0.94) rotate(-3deg);
+    }
+    100% {
+        transform: scale(1) rotate(-4deg);
+    }
+}
+
+@keyframes fill {
+    from {
+        width: 0;
+    }
+}
+
+/* A milestone, stamped without the score's spin, so its own tilt stays. */
+@keyframes stamp-in {
+    0% {
+        opacity: 0;
+        transform: scale(1.35);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(0.97);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+@keyframes rise {
+    from {
+        transform: scaleY(0);
+    }
+}
+
+@layer components {
+    .stamp {
+        transform: rotate(-4deg);
+        animation: stamp 0.55s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+    }
+
+    .score-fill {
+        animation: fill 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    }
+
+    .stamp-in {
+        animation: stamp-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+    }
+
+    .rise {
+        transform-origin: bottom;
+        animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .stamp,
+        .stamp-in,
+        .rise,
+        .score-fill {
+            animation: none;
+        }
     }
 }

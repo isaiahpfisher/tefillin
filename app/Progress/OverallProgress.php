@@ -3,7 +3,6 @@
 namespace App\Progress;
 
 use App\Models\Attempt;
-use App\Models\Passage;
 use App\Models\ReviewState;
 use App\Models\Unit;
 use App\Models\User;
@@ -17,7 +16,9 @@ class OverallProgress
 {
     private const CALENDAR_WEEKS = 52;
 
-    private const RECENT_ATTEMPTS = 15;
+    private const RECENT_ATTEMPTS = 8;
+
+    public function __construct(private ProgressHighlights $highlights) {}
 
     /**
      * @return array<string, mixed>
@@ -25,21 +26,33 @@ class OverallProgress
     public function for(User $user): array
     {
         $today = CarbonImmutable::parse($user->today()->date);
+        $streak = $this->streak($user, $today);
+        $longest = $this->longestStreak($user);
+        $started = ReviewState::where('user_id', $user->id)
+            ->where('reviewable_type', 'unit')
+            ->whereIn('reviewable_id', $user->units()->active()->select('id'))
+            ->count();
+        $memorized = $this->memorized($user);
+        $total = $user->units()->active()->count();
 
         return [
-            'memorized' => $this->memorized($user),
-            'total_units' => $user->units()->active()->count(),
-            'streak' => $this->streak($user, $today),
+            'memorized' => $memorized,
+            'learning' => $started - $memorized,
+            'new' => $total - $started,
+            'total_units' => $total,
+            'streak' => $streak,
+            'longest_streak' => max($streak, $longest),
             'week' => $this->week($user, $today),
             'calendar' => $this->calendar($user, $today),
             'recent' => $this->recent($user),
+            ...$this->highlights->for($user, $today, $streak, $longest),
         ];
     }
 
     /**
      * "Mature" units: an FSRS interval over 21 days.
      */
-    private function memorized(User $user): int
+    public function memorized(User $user): int
     {
         return ReviewState::where('user_id', $user->id)
             ->where('reviewable_type', 'unit')
@@ -52,7 +65,7 @@ class OverallProgress
      * Consecutive practice days. Today still counts as in progress, so a
      * streak running through yesterday isn't broken yet.
      */
-    private function streak(User $user, CarbonImmutable $today): int
+    public function streak(User $user, CarbonImmutable $today): int
     {
         $practiced = Attempt::where('user_id', $user->id)
             ->where('practiced_on', '<=', $today->toDateString())
@@ -74,6 +87,27 @@ class OverallProgress
     }
 
     /**
+     * The most consecutive practice days ever.
+     */
+    private function longestStreak(User $user): int
+    {
+        $longest = 0;
+        $run = 0;
+        $previous = null;
+
+        $days = Attempt::where('user_id', $user->id)->distinct()->orderBy('practiced_on')->pluck('practiced_on')
+            ->map(fn (mixed $date) => CarbonImmutable::parse($date)->startOfDay());
+
+        foreach ($days as $day) {
+            $run = $previous !== null && $previous->addDay()->equalTo($day) ? $run + 1 : 1;
+            $longest = max($longest, $run);
+            $previous = $day;
+        }
+
+        return $longest;
+    }
+
+    /**
      * Reviews due on each of the next seven days. Anything overdue is due today.
      *
      * @return list<array{date: string, count: int}>
@@ -82,9 +116,8 @@ class OverallProgress
     {
         $dates = ReviewState::where('user_id', $user->id)
             ->where('due_on', '<=', $today->addDays(6)->toDateString())
-            ->where(fn ($query) => $query
-                ->where(fn ($units) => $units->where('reviewable_type', 'unit')->whereIn('reviewable_id', $user->units()->active()->select('id')))
-                ->orWhere(fn ($passages) => $passages->where('reviewable_type', 'passage')->whereIn('reviewable_id', $user->passages()->active()->select('id'))))
+            ->where('reviewable_type', 'unit')
+            ->whereIn('reviewable_id', $user->units()->active()->select('id'))
             ->pluck('due_on');
 
         $days = [];
@@ -104,8 +137,8 @@ class OverallProgress
     }
 
     /**
-     * Whole weeks from Sunday, ending with this week. A passage counts once,
-     * rather than once for each of its verses.
+     * Whole weeks from Sunday, ending with this week, with how many verses
+     * and cards were recited each day.
      *
      * @return list<array{date: string, count: int|null}>
      */
@@ -117,18 +150,14 @@ class OverallProgress
             ->whereBetween('practiced_on', [$start->toDateString(), $today->toDateString()]);
         $date = fn (mixed $date) => CarbonImmutable::parse($date)->toDateString();
 
-        $counts = (clone $attempts)->wholeRecitations()->pluck('practiced_on')->map($date)->countBy();
-
-        // A day still counts if only verses from a deleted passage are left,
-        // as it does for the streak.
-        $practiced = $attempts->distinct()->pluck('practiced_on')->map($date)->flip();
+        $counts = $attempts->pluck('practiced_on')->map($date)->countBy();
 
         $days = [];
 
         for ($day = $start; $day <= $today->endOfWeek(CarbonImmutable::SATURDAY); $day = $day->addDay()) {
             $days[] = [
                 'date' => $day->toDateString(),
-                'count' => $day > $today ? null : (int) $counts->get($day->toDateString(), $practiced->has($day->toDateString()) ? 1 : 0),
+                'count' => $day > $today ? null : (int) $counts->get($day->toDateString(), 0),
             ];
         }
 
@@ -141,7 +170,6 @@ class OverallProgress
     private function recent(User $user): array
     {
         return array_values(Attempt::where('user_id', $user->id)
-            ->wholeRecitations()
             ->with('attemptable')
             ->latest('id')
             ->limit(self::RECENT_ATTEMPTS)
@@ -151,15 +179,10 @@ class OverallProgress
 
                 return [
                     'id' => $attempt->id,
-                    'kind' => $item instanceof Passage ? 'passage' : 'unit',
                     'item_id' => $attempt->attemptable_id,
-                    'label' => match (true) {
-                        $item instanceof Passage => $item->label(),
-                        $item instanceof Unit => RecitationPrompts::forUnit($item),
-                        default => 'Removed item',
-                    },
+                    'label' => $item instanceof Unit ? RecitationPrompts::forUnit($item) : 'Removed',
                     'practiced_on' => CarbonImmutable::parse($attempt->practiced_on)->toDateString(),
-                    'accuracy' => round($attempt->accuracy, 1),
+                    'accuracy' => (int) round($attempt->accuracy),
                     'grade' => $attempt->grade->value,
                 ];
             })

@@ -2,6 +2,8 @@
 
 namespace App\Library;
 
+use App\Bible\EsvLimit;
+use App\Bible\VerseRange;
 use App\Models\Unit;
 use App\Models\Verse;
 use App\Services\Esv\EsvClient;
@@ -12,8 +14,7 @@ use App\Services\Esv\EsvRequestFailed;
  *
  * - Public-domain scripture from the `verses` table.
  * - ESV from the ESV API, held in memory only and never stored (§4.3).
- * - Built-in catechisms and creeds from the files that come with the app.
- * - Custom units from their own recitation text.
+ * - Cards of a text from their own recitation text.
  *
  * Scripture is fetched one chapter at a time, so a passage costs one query
  * or one ESV request rather than one per verse.
@@ -45,7 +46,7 @@ class UnitText
 
         foreach ($units as $unit) {
             if (! $unit->isScripture()) {
-                $texts[$unit->id] = $unit->builtInItem()['text'] ?? $unit->recitation_text ?? throw MissingUnitText::for($unit);
+                $texts[$unit->id] = $unit->recitation_text ?? throw MissingUnitText::for($unit);
 
                 continue;
             }
@@ -78,6 +79,11 @@ class UnitText
         $numbers = array_column($group, 1);
 
         if ($first->translation?->isEsv()) {
+            // Crossway's per-request limit. A chapter is always within it.
+            if (! EsvLimit::allows(new VerseRange($range->book, $range->chapter, min($numbers), max($numbers)))) {
+                throw new EsvRequestFailed("{$range->book->label()} {$range->chapter} is more ESV text than one request may fetch.");
+            }
+
             return $this->esv->verses($range->book->label(), $range->chapter, min($numbers), max($numbers));
         }
 

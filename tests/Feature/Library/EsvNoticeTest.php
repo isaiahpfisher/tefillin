@@ -2,8 +2,6 @@
 
 use App\Bible\Book;
 use App\Enums\Grade;
-use App\Enums\Strictness;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Translation;
 use App\Models\Unit;
@@ -79,26 +77,19 @@ test('a verse history page', function (string $translation, bool $isEsv, string 
         ->where('translation', $code));
 })->with('translations');
 
-test('a passage history page', function (string $translation, bool $isEsv, string $code) {
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->{$translation}->id]);
-
-    $this->get(route('history.passage', $passage))->assertInertia(fn (Assert $page) => $page
-        ->where('is_esv', $isEsv)
-        ->where('translation', $code));
-})->with('translations');
-
 test('screens without the notice show references, not ESV words', function () {
     $unit = noticeUnit($this->esv);
     $unit->attempts()->create([
         'user_id' => $this->user->id,
         'translation_id' => $this->esv->id,
-        'strictness' => Strictness::Standard,
-        'threshold' => 95,
+        'threshold' => 85,
         'accuracy' => 50.0,
         'grade' => Grade::Again,
-        'errors' => 1,
-        'target_words' => 2,
-        'word_diffs' => [['status' => 'missing', 'target_index' => 0, 'target' => 'ESVSECRETWORD', 'spoken' => null, 'counts' => true, 'forgiveness' => null]],
+        'transcript' => 'for god so',
+        'target_text' => null,
+        'summary' => 'Half of it was missed.',
+        'notes' => [['kind' => 'missed', 'reference' => 'ESVSECRETWORD', 'context' => 'so ESVSECRETWORD the', 'said' => '', 'counts' => true, 'note' => 'Not said']],
+        'hinted' => [],
         'practiced_on' => $this->user->today()->date,
     ]);
 

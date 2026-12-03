@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\Strictness;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Fortify\Features;
@@ -64,9 +63,7 @@ test('new users can use the app immediately, without verifying their email', fun
     $this->get(route('dashboard'))->assertOk();
 });
 
-test('new users start with the configured strictness', function (string $configured, Strictness $expected) {
-    config(['tefillin.default_strictness' => $configured]);
-
+test('new users start with the default passing score', function () {
     $this->post(route('register.store'), [
         'name' => 'Test User',
         'email' => 'test@example.com',
@@ -74,9 +71,5 @@ test('new users start with the configured strictness', function (string $configu
         'password_confirmation' => 'password',
     ]);
 
-    expect(User::sole()->strictness)->toBe($expected);
-})->with([
-    'word for word by default' => ['standard', Strictness::Standard],
-    'meaning' => ['meaning', Strictness::Meaning],
-    'an unknown value falls back to standard' => ['paraphrase', Strictness::Standard],
-]);
+    expect(User::sole()->threshold)->toBe(85);
+});

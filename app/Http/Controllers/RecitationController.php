@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\Strictness;
+use App\Bible\VerseRange;
+use App\Grading\Judge\JudgingFailed;
 use App\Http\Requests\Recitation\LiveTranscriptRequest;
 use App\Http\Requests\Recitation\RecitationAudioRequest;
 use App\Http\Requests\Recitation\StartRecitationRequest;
@@ -41,38 +42,27 @@ class RecitationController extends Controller
     public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response
     {
         $user = $request->user();
-        $passageId = $request->integer('passage') ?: null;
-        $collectionId = $request->integer('collection') ?: null;
-
-        $collection = $collectionId === null ? null : $user->collections()->whereKey($collectionId)->first();
-
-        abort_if($collectionId !== null && $collection === null, 404);
-
-        /** @var list<int> $unitIds */
-        $unitIds = array_values(array_map(intval(...), array_filter((array) $request->query('units'), is_numeric(...))));
 
         try {
-            [$passage, $units] = $start->items($user, $passageId, $unitIds);
+            $units = $start->units($user, $this->unitIds($request));
         } catch (ValidationException) {
             abort(404);
         }
 
         return Inertia::render('recitations/recite', [
-            'title' => RecitationPrompts::title($units, $passage),
+            'title' => RecitationPrompts::title($units),
             // Cards with prompts are answered one at a time. Anything else,
             // such as verses or a creed, is recited straight through.
             'cards' => RecitationPrompts::cards($units),
             'source' => RecitationPrompts::source($units[0]),
-            'target' => [
-                ...($passage !== null
-                    ? ['passage_id' => $passage->id]
-                    : ['unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units)]),
-                ...($collectionId !== null ? ['collection_id' => $collectionId] : []),
-            ],
+            'count' => count($units),
+            'is_scripture' => $units[0]->isScripture(),
+            'unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units),
+            'back' => $this->back($units[0]),
             'is_esv' => $units[0]->isEsv(),
             'translation' => $units[0]->translationCode(),
-            // What the session will use unless Meaning mode is switched for it.
-            'strictness' => $start->settings($passage, $units, $collection)->strictness->value,
+            'threshold' => $user->threshold,
+            'grading' => $user->grading_mode->label(),
             'usage' => $quota->summary($user),
             'preferences' => [
                 'live_feedback' => $user->live_feedback,
@@ -90,17 +80,14 @@ class RecitationController extends Controller
 
         $user = $request->user();
         $remaining = $due->for($user);
+        $units = $session->units();
 
         return Inertia::render('recitations/results', [
             ...$results->for($session, $user),
             'next' => $quota->isExhausted($user) ? null : ($remaining[0] ?? null),
             'remaining' => count($remaining),
-            'again' => [
-                ...($session->passage_id !== null
-                    ? ['passage' => $session->passage_id]
-                    : ['units' => $session->unit_ids]),
-                ...($session->collection_id !== null ? ['collection' => $session->collection_id] : []),
-            ],
+            'again' => ['units' => $session->unit_ids],
+            'back' => $this->back($units[0]),
         ]);
     }
 
@@ -108,14 +95,8 @@ class RecitationController extends Controller
     {
         $user = $request->user();
 
-        /** @var list<int> $unitIds */
-        $unitIds = $request->array('unit_ids');
-        $passageId = $request->integer('passage_id') ?: null;
-        $collectionId = $request->integer('collection_id') ?: null;
-        $strictness = $request->enum('strictness', Strictness::class);
-
         try {
-            $session = $start($user, $passageId, $unitIds, $collectionId, $strictness);
+            $session = $start($user, $this->unitIds($request));
         } catch (QuotaExhausted $e) {
             return response()->json(['error' => 'quota_exhausted', 'message' => $e->getMessage(), 'usage' => $quota->summary($user)], 403);
         } catch (EsvRequestFailed) {
@@ -124,14 +105,8 @@ class RecitationController extends Controller
             return response()->json(['error' => 'text_missing', 'message' => "This can’t be recited. {$e->getMessage()}"], 422);
         }
 
-        $units = $session->units();
-
         return response()->json([
             'id' => $session->id,
-            'title' => RecitationPrompts::title($units, $session->passage),
-            'prompts' => array_map(fn (Unit $unit) => ['unit_id' => $unit->id, 'prompt' => RecitationPrompts::forUnit($unit)], $units),
-            'is_esv' => $units[0]->isEsv(),
-            'strictness' => $session->strictness->value,
             'threshold' => $session->threshold,
         ], 201);
     }
@@ -222,6 +197,11 @@ class RecitationController extends Controller
                 : $engine->finishAnswers($session, $request->integer('answered'));
         } catch (AnswersMissing) {
             return response()->json(['error' => 'answers_missing', 'message' => 'Some of your answers didn’t arrive, so nothing has been graded.'], 409);
+        } catch (JudgingFailed $e) {
+            // What was said is kept, so trying again only grades it (§5.9).
+            report($e);
+
+            return $this->unavailable('grading_failed', 'Your recitation was heard, but it couldn’t be graded just now. Please try again in a moment.');
         } catch (TranscriptionFailed|EsvRequestFailed|MissingUnitText) {
             // Never graded; the browser still has the recording to resubmit (§5.9).
             return $this->unavailable('transcription_failed', 'We couldn’t process your recitation. Your recording is safe, so please try again.');
@@ -254,6 +234,42 @@ class RecitationController extends Controller
         abort_unless($card < count($session->unit_ids), 422);
 
         return $card;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function unitIds(Request $request): array
+    {
+        $ids = $request->input('unit_ids', $request->query('units', []));
+
+        return array_values(array_map(intval(...), array_filter((array) $ids, is_numeric(...))));
+    }
+
+    /**
+     * Where the recitation came from in the library, to go back to.
+     *
+     * @return array{label: string, url: string}
+     */
+    private function back(Unit $unit): array
+    {
+        if ($unit->isScripture() && $unit->book !== null && $unit->translation !== null) {
+            return [
+                'label' => VerseRange::labelVerses($unit->book, (int) $unit->chapter, Unit::active()->where([
+                    'user_id' => $unit->user_id,
+                    'translation_id' => $unit->translation_id,
+                    'book' => $unit->book->value,
+                    'chapter' => $unit->chapter,
+                ])->pluck('verse')->map(intval(...))),
+                'url' => route('library.chapter', ['translation' => $unit->translation->code, 'bookNumber' => $unit->book->value, 'chapter' => $unit->chapter]),
+            ];
+        }
+
+        $document = $unit->section?->document;
+
+        return $document === null
+            ? ['label' => 'Library', 'url' => route('library.index')]
+            : ['label' => $document->title, 'url' => route('documents.show', $document)];
     }
 
     private function audio(RecitationAudioRequest $request): ?UploadedFile

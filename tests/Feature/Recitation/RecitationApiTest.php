@@ -2,11 +2,10 @@
 
 use App\Bible\Book;
 use App\Enums\Grade;
-use App\Enums\Strictness;
+use App\Enums\GradingMode;
+use App\Grading\Judge\RecitationJudge;
 use App\Models\Attempt;
-use App\Models\Collection;
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\ReviewState;
 use App\Models\Section;
@@ -26,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -38,6 +38,7 @@ beforeEach(function () {
 
     $this->transcriber = new FakeTranscriber;
     $this->app->instance(Transcriber::class, $this->transcriber);
+    $this->judge = app(RecitationJudge::class);
 
     $section = Section::factory()->for(Document::factory()->for($this->user))->create(['title' => 'Part one']);
     $this->first = Unit::factory()->for($section)->for($this->user)->create(['position' => 1, 'prompt' => 'First question?', 'recitation_text' => SECRET_ONE]);
@@ -63,15 +64,22 @@ function startSession(array $unitIds): RecitationSession
 
 // 6.1 Start.
 
-test('starting returns prompts but never the target text', function () {
+test('starting returns the session and passing score, never the target text', function () {
     $response = postRecitation('store', ['unit_ids' => [$this->second->id, $this->first->id]])->assertCreated();
 
-    $response->assertJsonPath('prompts.0.prompt', 'First question?')
-        ->assertJsonPath('prompts.1.prompt', 'Second question?')
-        ->assertJsonPath('strictness', 'standard')
-        ->assertJsonPath('threshold', 95);
+    expect(array_keys($response->json()))->toBe(['id', 'threshold'])
+        ->and($response->json('threshold'))->toBe(85)
+        ->and(RecitationSession::sole()->unit_ids)->toBe([$this->first->id, $this->second->id]);
 
     expect($response->getContent())->not->toContain('loved')->not->toContain('begotten');
+});
+
+test('a session is graded against the user’s passing score', function () {
+    $this->user->update(['threshold' => 70]);
+
+    postRecitation('store', ['unit_ids' => [$this->first->id]])->assertJsonPath('threshold', 70);
+
+    expect(RecitationSession::sole()->threshold)->toBe(70);
 });
 
 test('a scripture session uses the reference as its prompt', function () {
@@ -81,9 +89,11 @@ test('a scripture session uses the reference as its prompt', function () {
     $verse->forceFill(['translation_id' => $kjv->id, 'book' => Book::John, 'chapter' => 11, 'verse' => 35, 'text' => 'Jesus wept.'])->save();
 
     $response = postRecitation('store', ['unit_ids' => [$unit->id]])->assertCreated();
-
-    $response->assertJsonPath('title', 'John 11:35');
     expect($response->getContent())->not->toContain('wept');
+
+    $page = $this->get(route('recitations.create', ['units' => [$unit->id]]))
+        ->assertInertia(fn (Assert $page) => $page->where('title', 'John 11:35')->where('cards', []));
+    expect($page->getContent())->not->toContain('wept');
 });
 
 test('a session can not span chapters', function () {
@@ -98,16 +108,17 @@ test('other users’ items can not be practiced', function () {
     $other = Unit::factory()->create();
 
     postRecitation('store', ['unit_ids' => [$other->id]])->assertUnprocessable();
-    postRecitation('store', ['passage_id' => Passage::factory()->create()->id])->assertUnprocessable();
-    postRecitation('store', ['unit_ids' => [$this->first->id], 'collection_id' => Collection::factory()->create()->id])->assertUnprocessable();
+    postRecitation('store', ['unit_ids' => [$this->first->id, $other->id]])->assertUnprocessable();
+    postRecitation('store', [])->assertUnprocessable()->assertJsonValidationErrors('unit_ids');
+
+    expect(RecitationSession::count())->toBe(0);
 });
 
-test('a collection’s settings apply when practicing from it', function () {
-    $collection = Collection::factory()->for($this->user)->create(['strictness' => Strictness::Verbatim, 'threshold' => 80]);
+test('a session can not span sections', function () {
+    $section = Section::factory()->for(Document::factory()->for($this->user))->create();
+    $elsewhere = Unit::factory()->for($section)->for($this->user)->create(['position' => 1]);
 
-    postRecitation('store', ['unit_ids' => [$this->first->id], 'collection_id' => $collection->id])
-        ->assertJsonPath('strictness', 'verbatim')
-        ->assertJsonPath('threshold', 80);
+    postRecitation('store', ['unit_ids' => [$this->first->id, $elsewhere->id]])->assertUnprocessable()->assertJsonValidationErrors('unit_ids');
 });
 
 test('guests are turned away', function () {
@@ -179,15 +190,19 @@ test('hints run out at the end of the text', function () {
     postRecitation('hint', [], $session)->assertExactJson(['word' => null]);
 });
 
-test('hinted words count as missed in the final grade', function () {
+test('hinted words are recorded and cost points in the final grade', function () {
     $session = startSession([$this->first->id]);
     postRecitation('hint', [], $session);
     $this->transcriber->push(SECRET_ONE);
 
+    // One of six words: 100 - 100/6.
     postRecitation('finish', ['audio' => audioUpload()], $session)
         ->assertOk()
-        ->assertJsonPath('units.0.errors', 1)
-        ->assertJsonPath('units.0.words.0.status', 'hinted');
+        ->assertJsonPath('units.0.hinted', ['For'])
+        ->assertJsonPath('units.0.score', 83)
+        ->assertJsonPath('units.0.grade', 'again');
+
+    expect(Attempt::sole()->hinted)->toBe(['For']);
 });
 
 // 6.3 Live.
@@ -218,47 +233,39 @@ test('a stream that can not be opened pauses live feedback', function () {
         ->assertJsonPath('error', 'live_unavailable');
 });
 
-test('live feedback judges words as said, and never reveals the target', function () {
+test('live feedback reports only how far the user has got, and never reveals the target', function () {
     $session = startSession([$this->first->id, $this->second->id]);
 
+    // Six of the thirteen words, with one misheard.
     $response = postRecitation('live', ['transcript' => 'For God so lived world'], $session)->assertOk();
 
-    expect($response->json('judgments'))->toBe([
-        ['status' => 'correct', 'text' => 'For'],
-        ['status' => 'correct', 'text' => 'God'],
-        ['status' => 'correct', 'text' => 'so'],
-        ['status' => 'wrong', 'text' => 'lived'],
-        ['status' => 'correct', 'text' => 'world'],
-    ])->and($response->json('reached_end'))->toBeFalse();
+    expect($response->json())->toEqual(['progress' => 0.462, 'reached_end' => false])
+        ->and($session->fresh()->position)->toBe(6);
 
     expect($response->getContent())->not->toContain('loved')->not->toContain('begotten')->not->toContain('gave');
 });
 
-test('nothing said yet has nothing to judge', function () {
+test('nothing said yet has made no progress', function () {
     $session = startSession([$this->first->id]);
 
-    postRecitation('live', ['transcript' => ''], $session)->assertOk()->assertExactJson(['judgments' => [], 'reached_end' => false]);
+    expect(postRecitation('live', ['transcript' => ''], $session)->assertOk()->json())
+        ->toEqual(['progress' => 0, 'reached_end' => false]);
 });
 
-test('skips are a single wordless marker however many words they cover', function () {
-    $session = startSession([$this->first->id]);
+test('skipped words still move the user on to where they are', function () {
+    $session = startSession([$this->first->id, $this->second->id]);
 
-    $response = postRecitation('live', ['transcript' => 'for world'], $session);
+    $response = postRecitation('live', ['transcript' => 'for god world that he'], $session);
 
-    expect($response->json('judgments'))->toBe([
-        ['status' => 'correct', 'text' => 'for'],
-        ['status' => 'skipped'],
-        ['status' => 'correct', 'text' => 'world'],
-    ]);
-    expect($response->getContent())->not->toContain('loved')->not->toContain('God');
+    expect($response->json('progress'))->toEqual(round(8 / 13, 3))
+        ->and($response->getContent())->not->toContain('loved');
 });
 
-test('forgiven extras are marked ignored', function () {
+test('repeating words does not jump ahead', function () {
     $session = startSession([$this->first->id]);
 
-    $statuses = array_column(postRecitation('live', ['transcript' => 'for god for god so'], $session)->json('judgments'), 'status');
-
-    expect($statuses)->toContain('ignored')->not->toContain('wrong');
+    expect(postRecitation('live', ['transcript' => 'for god for god so'], $session)->json())
+        ->toEqual(['progress' => 0.5, 'reached_end' => false]);
 });
 
 test('reaching the end is reported so the browser can auto-end', function () {
@@ -312,11 +319,16 @@ test('finishing grades, schedules, records the attempt, and returns results', fu
 
     postRecitation('finish', ['audio' => audioUpload()], $session)
         ->assertOk()
-        ->assertJsonPath('passage', null)
+        ->assertJsonPath('score', 100)
+        ->assertJsonPath('grade', Grade::Easy->value)
+        ->assertJsonPath('threshold', 85)
         ->assertJsonPath('units.0.grade', Grade::Easy->value)
-        ->assertJsonPath('units.0.accuracy', 100)
+        ->assertJsonPath('units.0.score', 100)
         ->assertJsonPath('units.0.label', 'First question?')
-        ->assertJsonPath('units.0.words.3.target', 'loved')
+        ->assertJsonPath('units.0.text', SECRET_ONE)
+        // Word for word keeps what was said as it was transcribed.
+        ->assertJsonPath('units.0.said', SECRET_ONE)
+        ->assertJsonPath('units.0.skipped', false)
         ->assertJsonPath('units.0.next_due_on', $this->first->fresh()->reviewState->due_on)
         ->assertJsonPath('usage.used_seconds', 12.5);
 
@@ -324,6 +336,9 @@ test('finishing grades, schedules, records the attempt, and returns results', fu
 
     expect($attempt->transcript)->toBe(SECRET_ONE)
         ->and($attempt->target_text)->toBe(SECRET_ONE)
+        ->and($attempt->threshold)->toBe(85)
+        ->and($attempt->grade)->toBe(Grade::Easy)
+        ->and($session->fresh()->transcript)->toBeNull()
         ->and($this->first->fresh()->reviewState->reviews)->toBe(1)
         ->and($session->fresh()->isCompleted())->toBeTrue();
 });
@@ -335,28 +350,15 @@ test('a run grades each unit on its own', function () {
     $response = postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk();
 
     expect(array_column($response->json('units'), 'grade'))->toBe(['easy', 'again'])
-        ->and($response->json('units.1.skipped'))->toBeTrue()
-        ->and(Attempt::count())->toBe(2);
-});
-
-test('a passage review grades the passage and every unit', function () {
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => null, 'book' => null, 'chapter' => null, 'start_verse' => null, 'end_verse' => null, 'section_id' => $this->first->section_id]);
-    $passage->units()->attach([$this->first->id => ['position' => 1], $this->second->id => ['position' => 2]]);
-
-    $id = postRecitation('store', ['passage_id' => $passage->id])->assertCreated()->assertJsonPath('title', 'Part one')->json('id');
-    $this->transcriber->push(SECRET_TWO.' '.SECRET_ONE);
-
-    $response = postRecitation('finish', ['audio' => audioUpload()], RecitationSession::findOrFail($id))->assertOk();
-
-    expect($response->json('passage.label'))->toBe('Part one')
-        ->and(array_column($response->json('units'), 'grade'))->toBe(['easy', 'easy'])
-        ->and(array_column($response->json('units'), 'out_of_order'))->toContain(true)
-        ->and($response->json('passage.grade'))->toBe('again')
-        ->and($passage->fresh()->reviewState)->not->toBeNull()
-        ->and($this->first->fresh()->reviewState)->not->toBeNull();
+        ->and(array_column($response->json('units'), 'skipped'))->toBe([false, true])
+        ->and(Attempt::count())->toBe(2)
+        ->and($this->first->fresh()->reviewState->reviews)->toBe(1)
+        ->and($this->second->fresh()->reviewState->reviews)->toBe(1);
 });
 
 test('a transcription failure is never graded, and the recording can be resubmitted', function () {
+    // In Meaning mode, so the judge's calls show whether it was graded.
+    $this->user->update(['grading_mode' => GradingMode::Meaning]);
     $session = startSession([$this->first->id]);
     $this->transcriber->pushFailure();
 
@@ -372,9 +374,12 @@ test('a transcription failure is never graded, and the recording can be resubmit
     $this->transcriber->push(SECRET_ONE);
 
     postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk()->assertJsonPath('units.0.grade', 'easy');
+
+    expect($this->judge->calls)->toHaveCount(1);
 });
 
 test('retrying after a lost response returns the same results without regrading or recharging', function () {
+    $this->user->update(['grading_mode' => GradingMode::Meaning]);
     $session = startSession([$this->first->id]);
     $this->transcriber->push(SECRET_ONE, 10.0);
 
@@ -385,7 +390,8 @@ test('retrying after a lost response returns the same results without regrading 
         ->and(Attempt::count())->toBe(1)
         ->and($this->first->fresh()->reviewState->reviews)->toBe(1)
         ->and(TranscriptionUsage::sole()->seconds)->toBe(10.0)
-        ->and(count($this->transcriber->calls()))->toBe(1);
+        ->and(count($this->transcriber->calls()))->toBe(1)
+        ->and($this->judge->calls)->toHaveCount(1);
 });
 
 test('a finished session takes no more hints or live text, and opens no stream', function () {
@@ -485,8 +491,7 @@ test('ESV text is cached during a recitation, not refetched, stored, or kept aft
     $this->app->instance(EsvClient::class, $client);
 
     $unit = Unit::factory()->scripture(Book::Romans, 8, 28, Translation::esv())->for($this->user)->create();
-    $response = postRecitation('store', ['unit_ids' => [$unit->id]])->assertCreated()->assertJsonPath('is_esv', true);
-    $session = RecitationSession::findOrFail($response->json('id'));
+    $session = startSession([$unit->id]);
 
     postRecitation('live', ['transcript' => 'placeholder'], $session);
     postRecitation('hint', [], $session);
@@ -501,7 +506,43 @@ test('ESV text is cached during a recitation, not refetched, stored, or kept aft
     postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk()->assertJsonPath('is_esv', true);
 
     expect(Cache::store('array')->has($key))->toBeFalse()
+        ->and(Cache::store('array')->get('recitation-text:esv-verses'))->not->toHaveKey($key)
         ->and(Attempt::sole()->target_text)->toBeNull();
+});
+
+test('no more than 500 ESV verses are cached at once, across every recitation', function () {
+    $client = new class extends FakeEsvClient
+    {
+        public int $requests = 0;
+
+        public function verses(string $book, int $chapter, int $from, int $to): array
+        {
+            $this->requests++;
+
+            return parent::verses($book, $chapter, $from, $to);
+        }
+    };
+    $this->app->instance(EsvClient::class, $client);
+    $ledger = 'recitation-text:esv-verses';
+    Cache::store('array')->put($ledger, [
+        'recitation-text:old' => ['verses' => 400, 'until' => now()->subMinute()->getTimestamp()],
+        'recitation-text:other' => ['verses' => 500, 'until' => now()->addHour()->getTimestamp()],
+    ], 3600);
+
+    $unit = Unit::factory()->scripture(Book::Romans, 8, 28, Translation::esv())->for($this->user)->create();
+    $session = startSession([$unit->id]);
+
+    postRecitation('live', ['transcript' => 'placeholder'], $session)->assertOk();
+
+    expect($client->requests)->toBe(2)
+        ->and(Cache::store('array')->has("recitation-text:{$session->id}"))->toBeFalse();
+
+    Cache::store('array')->forget($ledger);
+    postRecitation('live', ['transcript' => 'placeholder text'], $session)->assertOk();
+    postRecitation('hint', [], $session)->assertOk();
+
+    expect($client->requests)->toBe(3)
+        ->and(Cache::store('array')->get($ledger))->toHaveKey("recitation-text:{$session->id}");
 });
 
 test('an ESV outage at start is reported clearly', function () {

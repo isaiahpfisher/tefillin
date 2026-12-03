@@ -1,7 +1,7 @@
 <?php
 
+use App\Grading\Judge\RecitationJudge;
 use App\Models\Attempt;
-use App\Models\Passage;
 use App\Models\RecitationSession;
 use App\Models\Translation;
 use App\Models\Unit;
@@ -17,11 +17,19 @@ beforeEach(function () {
     config([
         'services.whisper.driver' => 'whisperai',
         'services.whisper.key' => 'wai_test',
-        'services.meaning.driver' => 'http',
         // Otherwise pages are rendered by the dev server if it's running.
         'inertia.ssr.enabled' => false,
     ]);
     Http::preventStrayRequests();
+
+    // It writes the verdicts itself, so Claude is never asked.
+    $this->app->instance(RecitationJudge::class, new class implements RecitationJudge
+    {
+        public function judge(array $items, string|array $said): array
+        {
+            throw new LogicException('The demo asked Claude to grade a recitation.');
+        }
+    });
 });
 
 function demoUser(): User
@@ -43,87 +51,108 @@ test('the demo tells its story on every page', function () {
     $today = demoPage(route('dashboard'))['items'];
 
     expect(array_column($today, 'title'))->toBe([
-        'Recite all of Psalm 1',
-        'What is the chief end of man? + 2 more',
+        'Westminster Shorter Catechism',
+        'Psalm 1 (ESV)',
+    ])->and(array_column($today, 'detail'))->toBe([
+        'Questions 1–10 · 3 cards',
+        '6 cards',
     ]);
 
     $progress = demoPage(route('progress.index'));
 
     expect($progress['streak'])->toBe(1)
-        ->and(demoUser()->units()->whereNotNull('translation_id')->exists())->toBeFalse()
-        ->and(demoUser()->passages()->whereNotNull('translation_id')->exists())->toBeFalse();
+        ->and($progress['total_units'])->toBe(6 + 107 + 3 + 6 + 24)
+        ->and($progress['recent'])->not->toBeEmpty();
 
     $library = demoPage(route('library.index'));
 
-    expect($library['collections'])->toHaveCount(1)
-        ->and(array_column($library['documents'], 'items', 'title'))->toBe([
-            'Galatians 1' => 24,
-            'Psalm 1' => 6,
+    expect($library['bible'])->toHaveCount(1)
+        ->and($library['bible'][0]['code'])->toBe('KJV')
+        ->and($library['bible'][0]['books'][0]['chapters'][0])->toMatchArray(['label' => 'Psalm 23', 'total' => 6, 'items' => 6, 'new' => 0, 'due' => 0])
+        ->and(array_column($library['texts'], 'items', 'title'))->toBe([
+            'Galatians 1 (ESV)' => 24,
+            'Psalm 1 (ESV)' => 6,
             'The Apostles’ Creed' => 3,
-            'Westminster Shorter Catechism' => 6,
+            'Westminster Shorter Catechism' => 107,
         ])
-        ->and($library['archived'])->toBe([]);
+        ->and(array_column($library['texts'], 'due', 'title'))->toBe([
+            'Galatians 1 (ESV)' => 0,
+            'Psalm 1 (ESV)' => 6,
+            'The Apostles’ Creed' => 0,
+            'Westminster Shorter Catechism' => 3,
+        ]);
 });
 
-test('the ESV texts are recited straight through, with ESV off', function () {
+test('the ESV texts are labelled and recited straight through, even with ESV off', function () {
     config(['services.esv.enabled' => false]);
     $this->seed(DemoSeeder::class);
 
     foreach (['Psalm 1' => 6, 'Galatians 1' => 24] as $chapter => $verses) {
-        $document = demoUser()->documents()->where('title', $chapter)->sole();
-        $passage = Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
+        $document = demoUser()->documents()->where('title', "{$chapter} (ESV)")->sole();
 
-        expect($document->units()->pluck('prompt')->all())->toBe(array_map(fn (int $verse) => "{$chapter}:{$verse}", range(1, $verses)))
-            ->and($passage->units()->count())->toBe($verses)
-            ->and($passage->reviewState()->exists())->toBeTrue();
+        expect($document->isEsv())->toBeTrue();
 
-        $recite = demoPage(route('recitations.create', ['passage' => $passage->id]));
+        $units = $document->units()->orderBy('position')->get();
 
-        expect($recite['cards'])->toBe([]);
+        expect($units->pluck('prompt')->all())->toBe(array_map(fn (int $verse) => "{$chapter}:{$verse}", range(1, $verses)))
+            ->and($units->every(fn (Unit $unit) => $unit->reviewState()->exists()))->toBeTrue();
+
+        $recite = demoPage(route('recitations.create', ['units' => $units->pluck('id')->all()]));
+
+        expect($recite['cards'])->toBe([])
+            ->and($recite['is_esv'])->toBeTrue()
+            ->and($recite['translation'])->toBe('ESV')
+            ->and($recite['title'])->toBe($chapter)
+            ->and($recite['count'])->toBe($verses);
     }
 });
 
-test('Psalm 1 is memorized and Galatians 1 is improving', function (string $title, int $attempts, string $word, string $said, int $times) {
+test('Psalm 1 is memorized and Galatians 1 is improving', function (string $title, int $attempts, string $verse, string $word, string $said, int $times) {
     $this->seed(DemoSeeder::class);
 
     $document = demoUser()->documents()->where('title', $title)->sole();
-    $passage = Passage::whereIn('section_id', $document->sections()->select('id'))->sole();
-    $scores = $passage->attempts()->orderBy('id')->pluck('accuracy');
 
-    expect($scores)->toHaveCount($attempts)
-        ->and($scores->all())->toBe($scores->sort()->values()->all())
-        ->and($scores->first())->toBeLessThan(60)
-        ->and($scores->last())->toBeGreaterThan(95);
-
-    if ($title === 'Psalm 1') {
-        expect($scores->last())->toBe(100.0);
-    } else {
-        expect($scores->last())->toBeLessThan(100);
-    }
-
-    // Every verse has its own history too.
+    // Every verse has its own history and schedule.
     foreach ($document->units()->get() as $unit) {
-        expect($unit->attempts()->exists())->toBeTrue()
-            ->and($unit->reviewState?->due_on)->toBeGreaterThan(demoUser()->today()->date);
+        expect($unit->attempts()->count())->toBe($attempts)
+            ->and($unit->reviewState?->due_on)->toBeGreaterThanOrEqual(demoUser()->today()->date);
     }
 
-    expect(collect(demoPage(route('history.passage', $passage))['trouble_words'])->firstWhere('word', $word))
+    $latest = $document->units()->get()->map(fn (Unit $unit) => $unit->attempts()->latest('id')->value('accuracy'));
+
+    if ($title === 'Psalm 1 (ESV)') {
+        expect($latest->unique()->all())->toBe([100.0]);
+    } else {
+        expect($latest->min())->toBeLessThan(100)
+            ->and($latest->min())->toBeGreaterThan(90);
+    }
+
+    $unit = $document->units()->where('prompt', $verse)->sole();
+
+    expect(collect(demoPage(route('history.unit', $unit))['trouble_words'])->firstWhere('word', $word))
         ->toMatchArray(['said' => $said, 'attempts' => $times]);
 })->with([
-    'Psalm 1' => ['Psalm 1', 7, 'scoffers', 'mockers;', 5],
-    'Galatians 1' => ['Galatians 1', 9, 'accursed', 'cursed.', 8],
+    'Psalm 1' => ['Psalm 1 (ESV)', 7, 'Psalm 1:1', 'scoffers', 'mockers', 5],
+    'Galatians 1' => ['Galatians 1 (ESV)', 9, 'Galatians 1:8', 'accursed', 'cursed', 8],
 ]);
 
-test('the example results show every kind of mark', function () {
+test('the example results show mistakes, forgiven differences and a hint', function () {
     $this->seed(DemoSeeder::class);
 
     $results = demoPage(route('recitations.show', RecitationSession::sole()));
-    $words = collect($results['passage']['words']);
+    $notes = collect($results['units'])->flatMap(fn (array $unit) => $unit['notes']);
 
-    expect($words->where('counts', true)->pluck('status')->unique()->sort()->values()->all())
-        ->toBe(['hinted', 'inserted', 'missing', 'substituted'])
-        ->and($words->where('forgiveness', 'function_word'))->not->toBeEmpty()
-        ->and($results['next']['title'])->toBe('Recite all of Psalm 1');
+    expect($results['title'])->toBe('The Apostles’ Creed')
+        ->and($results['units'])->toHaveCount(3)
+        ->and($results['grade'])->toBe('good')
+        ->and(array_column($results['units'], 'skipped'))->toBe([false, false, false])
+        ->and($notes->where('counts', true)->pluck('kind')->all())->toBe(['missed', 'changed', 'changed'])
+        ->and($notes->where('counts', true)->pluck('said')->all())->toBe(['', 'dead, buried', 'community of saints'])
+        ->and($notes->where('counts', false)->pluck('reference')->all())->toBe(['quick'])
+        ->and(collect($results['units'])->pluck('hinted')->flatten()->all())->toBe(['Mary,'])
+        ->and($results['units'][0]['score'])->toEqual(100)
+        ->and($results['units'][1]['score'])->toBeLessThan(100 - 2 * 3)
+        ->and($results['next']['title'])->toBe('Westminster Shorter Catechism');
 });
 
 test('nothing happens in the future, whatever the time of day', function (string $time) {

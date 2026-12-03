@@ -2,14 +2,12 @@
 
 use App\Bible\Book;
 use App\Models\Document;
-use App\Models\Passage;
 use App\Models\ReviewState;
 use App\Models\Section;
 use App\Models\TranscriptionUsage;
 use App\Models\Translation;
 use App\Models\Unit;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -22,9 +20,8 @@ beforeEach(function () {
     $this->actingAs($this->user);
 });
 
-function scheduleDue(Model $item, User $user, string $dueOn): void
+function scheduleDue(Unit $item, User $user, string $dueOn): void
 {
-    /** @var Unit|Passage $item */
     $item->reviewState()->save(new ReviewState([
         'user_id' => $user->id,
         'stability' => 1.0,
@@ -59,6 +56,9 @@ test('adjacent due verses become one run, as in the spec', function () {
 
     expect(array_column($items, 'title'))->toBe(['Romans 8:1–4', 'Romans 8:12'])
         ->and(array_column($items, 'detail'))->toBe(['4 verses · KJV', '1 verse · KJV'])
+        ->and(array_column($items, 'kind'))->toBe(['verse', 'verse'])
+        ->and(array_column($items, 'count'))->toBe([4, 1])
+        ->and(array_column($items, 'key'))->toBe(['units-'.$units->take(4)->pluck('id')->implode('-'), 'units-'.$units[4]->id])
         ->and($items[0]['query'])->toBe(['units' => $units->take(4)->pluck('id')->all()])
         ->and($items[1]['query'])->toBe(['units' => [$units[4]->id]]);
 });
@@ -97,31 +97,6 @@ test('no lead-in verses are added to a run', function () {
     expect(dueItems()[0]['query'])->toBe(['units' => [$due->id]]);
 });
 
-test('due passages are separate items before the runs, and say which due verses they review', function () {
-    dueVerse(Book::Psalms, 23, 1);
-
-    $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id, 'book' => Book::Psalms, 'chapter' => 23, 'start_verse' => 1, 'end_verse' => 6]);
-    $passage->units()->sync(Unit::where('verse', 1)->pluck('id')->mapWithKeys(fn (int $id, int $i) => [$id => ['position' => $i + 1]])->all());
-    scheduleDue($passage, $this->user, $this->today);
-
-    $items = dueItems();
-
-    expect(array_column($items, 'title'))->toBe(['Recite all of Psalm 23', 'Psalm 23:1'])
-        ->and($items[0]['detail'])->toBe('1 verse · KJV · also reviews 1 due verse')
-        ->and($items[0]['query'])->toBe(['passage' => $passage->id]);
-});
-
-test('due passages are listed in Bible order, whatever order they were added', function () {
-    foreach ([[Book::Revelation, 22], [Book::Genesis, 1], [Book::Psalms, 23], [Book::Psalms, 8]] as [$book, $chapter]) {
-        $passage = Passage::factory()->for($this->user)->create(['translation_id' => $this->kjv->id, 'book' => $book, 'chapter' => $chapter, 'start_verse' => 1, 'end_verse' => 2]);
-        scheduleDue($passage, $this->user, $this->today);
-    }
-
-    expect(array_column(dueItems(), 'title'))->toBe([
-        'Recite all of Genesis 1:1–2', 'Recite all of Psalm 8:1–2', 'Recite all of Psalm 23:1–2', 'Recite all of Revelation 22:1–2',
-    ]);
-});
-
 test('custom units run by position within a section', function () {
     $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
     $section = Section::factory()->for($document)->create(['title' => 'Part one', 'position' => 1]);
@@ -136,11 +111,42 @@ test('custom units run by position within a section', function () {
 
     $items = dueItems();
 
-    expect(array_column($items, 'title'))->toBe(['Q1? + 1 more', 'Q5?'])
-        ->and(array_column($items, 'detail'))->toBe(['2 items · Catechism', '1 item · Catechism']);
+    // Several cards go by the text's name, and one by its question.
+    expect(array_column($items, 'title'))->toBe(['Catechism', 'Q5?'])
+        ->and(array_column($items, 'detail'))->toBe(['Part one · 2 cards', 'Catechism · Part one'])
+        ->and(array_column($items, 'kind'))->toBe(['card', 'card']);
 });
 
-test('archived items and other users are left out', function () {
+test('a whole section due at once names its text and section', function () {
+    $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
+    $section = Section::factory()->for($document)->create(['title' => 'Part one', 'position' => 1]);
+
+    foreach ([1, 2] as $position) {
+        $unit = Unit::factory()->for($section)->for($this->user)->create(['position' => $position, 'prompt' => "Q{$position}?"]);
+        scheduleDue($unit, $this->user, $this->today);
+    }
+
+    expect(array_column(dueItems(), 'title'))->toBe(['Catechism'])
+        ->and(array_column(dueItems(), 'detail'))->toBe(['Part one · 2 cards']);
+});
+
+test('runs stop at sections, and texts come after the Bible in document order', function () {
+    $document = Document::factory()->for($this->user)->create(['title' => 'Catechism']);
+    $second = Section::factory()->for($document)->create(['title' => 'Part two', 'position' => 2]);
+    $first = Section::factory()->for($document)->create(['title' => 'Part one', 'position' => 1]);
+
+    // The last card of one section and the first of the next are still separate recitations (§6.1).
+    foreach ([[$second, 1], [$first, 1]] as [$section, $position]) {
+        $unit = Unit::factory()->for($section)->for($this->user)->create(['position' => $position, 'prompt' => "{$section->title}?"]);
+        scheduleDue($unit, $this->user, $this->today);
+    }
+
+    dueVerse(Book::John, 3, 16);
+
+    expect(array_column(dueItems(), 'title'))->toBe(['John 3:16', 'Part one?', 'Part two?']);
+});
+
+test('cards retired by an edit and other users are left out', function () {
     dueVerse(Book::John, 3, 16);
     Unit::query()->update(['archived_at' => now()]);
 

@@ -5,22 +5,27 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Library\StoreDocumentRequest;
 use App\Http\Requests\Library\UpdateDocumentRequest;
 use App\Library\CreateDocument;
+use App\Library\LibraryItems;
+use App\Library\LibraryTree;
+use App\Library\StarterText;
 use App\Library\TextSplitter;
-use App\Library\UnitText;
 use App\Library\UpdateDocument;
+use App\Models\Attempt;
 use App\Models\Document;
-use App\Models\Passage;
-use App\Models\ReviewState;
 use App\Models\Section;
 use App\Models\Unit;
 use App\Models\User;
-use App\Support\PracticeDay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/**
+ * Texts the user memorizes: catechisms, creeds, prayers, or anything else
+ * (§4.5). Each has sections of cards, the way a book has chapters of verses.
+ */
 class DocumentController extends Controller
 {
     public function create(): Response
@@ -29,7 +34,7 @@ class DocumentController extends Controller
     }
 
     /**
-     * Propose a split for the user to review. Nothing is saved yet.
+     * Propose cards from pasted text, for the user to adjust before saving.
      */
     public function split(Request $request, TextSplitter $splitter): JsonResponse
     {
@@ -46,67 +51,86 @@ class DocumentController extends Controller
 
     public function store(StoreDocumentRequest $request, CreateDocument $create): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-
-        $document = $create($user, $request->string('title')->toString(), $request->sections());
+        $document = $create($this->user($request), $request->string('title')->toString(), $request->sections());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Added to your library.']);
 
         return to_route('documents.show', $document);
     }
 
-    public function show(Request $request, Document $document, UnitText $text): Response
+    /**
+     * Add a creed or catechism as the user's own text. If they already have
+     * it, it's opened instead.
+     */
+    public function storeStarter(Request $request, CreateDocument $create): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
+        $validated = $request->validate(['starter' => ['required', Rule::enum(StarterText::class)]]);
+        $starter = StarterText::from($validated['starter']);
+        $user = $this->user($request);
 
-        $this->assertVisible($user, $document);
+        $document = $user->documents()->where('title', $starter->title())->first();
+
+        if ($document === null) {
+            $document = $create($user, $starter->title(), $starter->sections());
+            Inertia::flash('toast', ['type' => 'success', 'message' => "Added {$starter->title()}."]);
+        }
+
+        return to_route('documents.show', $document);
+    }
+
+    public function show(Request $request, Document $document, LibraryTree $tree): Response
+    {
+        $user = $this->user($request);
+        $this->assertOwn($user, $document);
 
         $today = $user->today();
         $sections = $document->sections()
             ->with(['units' => fn ($query) => $query->active()->with('reviewState')])
-            ->get();
-        $passages = Passage::active()
-            ->whereIn('section_id', $sections->pluck('id'))
-            ->with('reviewState')
             ->get()
-            ->keyBy('section_id');
+            ->filter(fn (Section $section) => $section->units->isNotEmpty())
+            ->values();
         $units = $sections->flatMap(fn (Section $section) => $section->units);
-        $texts = $text->forUnits($units);
+        $latest = Attempt::where('attemptable_type', 'unit')
+            ->whereIn('attemptable_id', $units->pluck('id'))
+            ->latest('id')
+            ->get()
+            ->unique('attemptable_id')
+            ->keyBy('attemptable_id');
+
+        // Numbered through the whole text, as a catechism's questions are.
+        $numbers = $sections->flatMap(fn (Section $section) => $section->units->pluck('id'))->values()->flip();
 
         return Inertia::render('documents/show', [
             'id' => $document->id,
             'is_esv' => $document->isEsv(),
             'title' => $document->title,
-            'built_in' => $document->built_in_text !== null,
-            'has_more' => $units->count() < count($document->built_in_text?->items() ?? []),
-            'sections' => $sections->filter(fn (Section $section) => $section->units->isNotEmpty())->values()->map(function (Section $section) use ($passages, $texts, $today) {
-                /** @var Passage|null $passage */
-                $passage = $passages->get($section->id);
-
-                return [
-                    'id' => $section->id,
-                    'title' => $section->title,
-                    'passage' => $passage === null ? null : ['id' => $passage->id, ...$this->schedule($passage->reviewState, $today)],
-                    'units' => $section->units->map(fn (Unit $unit) => [
-                        'id' => $unit->id,
-                        'question_number' => $unit->built_in_text?->hasQuestions() ? $unit->item_number : null,
-                        'prompt' => $unit->prompt,
-                        'text' => $texts[$unit->id],
-                        ...$this->schedule($unit->reviewState, $today),
-                    ]),
-                ];
-            }),
+            'threshold' => $user->threshold,
+            'progress' => $tree->progress($units->all(), $today),
+            'sections' => $sections->map(fn (Section $section) => [
+                'id' => $section->id,
+                'title' => $section->title,
+                'progress' => $tree->progress($section->units->all(), $today),
+                'units' => $section->units->values()->map(fn (Unit $unit) => [
+                    'id' => $unit->id,
+                    'number' => $numbers[$unit->id] + 1,
+                    'prompt' => $unit->prompt,
+                    'text' => (string) $unit->recitation_text,
+                    'status' => match (true) {
+                        $unit->reviewState === null => 'new',
+                        $unit->reviewState->isMature() => 'memorized',
+                        default => 'learning',
+                    },
+                    'due_on' => $unit->reviewState?->due_on,
+                    'is_due' => $unit->reviewState !== null && $unit->reviewState->due_on <= $today->date,
+                    'last_score' => isset($latest[$unit->id]) ? (int) round($latest[$unit->id]->accuracy) : null,
+                ])->values(),
+            ]),
         ]);
     }
 
     public function edit(Request $request, Document $document): Response
     {
-        /** @var User $user */
-        $user = $request->user();
-
-        $this->assertEditable($user, $document);
+        $this->assertOwn($this->user($request), $document);
 
         $sections = $document->sections()
             ->with(['units' => fn ($query) => $query->active()->with('reviewState')])
@@ -119,8 +143,9 @@ class DocumentController extends Controller
             'sections' => $sections->values()->map(fn (Section $section) => [
                 'id' => $section->id,
                 'title' => $section->title,
-                'units' => $section->units->map(fn (Unit $unit) => [
+                'units' => $section->units->values()->map(fn (Unit $unit, int $index) => [
                     'id' => $unit->id,
+                    'number' => $index + 1,
                     'prompt' => $unit->prompt,
                     'recitation_text' => $unit->recitation_text,
                     'scheduled' => $unit->reviewState !== null,
@@ -131,10 +156,7 @@ class DocumentController extends Controller
 
     public function update(UpdateDocumentRequest $request, Document $document, UpdateDocument $update): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-
-        $this->assertEditable($user, $document);
+        $this->assertOwn($this->user($request), $document);
 
         $update($document, $request->string('title')->toString(), $request->sections());
 
@@ -143,29 +165,25 @@ class DocumentController extends Controller
         return to_route('documents.show', $document);
     }
 
-    private function assertVisible(User $user, Document $document): void
+    public function destroy(Request $request, Document $document, LibraryItems $items): RedirectResponse
     {
-        abort_unless($document->user_id === $user->id && $document->archived_at === null, 404);
+        $this->assertOwn($this->user($request), $document);
+
+        $items->deleteDocument($document);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "{$document->title} is out of your library."]);
+
+        return to_route('library.index');
     }
 
-    /**
-     * A built-in text is the same for everyone, so it can't be edited.
-     */
-    private function assertEditable(User $user, Document $document): void
+    private function assertOwn(User $user, Document $document): void
     {
-        $this->assertVisible($user, $document);
-
-        abort_if($document->built_in_text !== null, 404);
+        abort_unless($document->user_id === $user->id, 404);
     }
 
-    /**
-     * @return array{due_on: string|null, is_due: bool}
-     */
-    private function schedule(?ReviewState $state, PracticeDay $today): array
+    private function user(Request $request): User
     {
-        return [
-            'due_on' => $state?->due_on,
-            'is_due' => $state !== null && $state->due_on <= $today->date,
-        ];
+        /** @var User */
+        return $request->user();
     }
 }

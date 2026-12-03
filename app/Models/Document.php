@@ -2,11 +2,8 @@
 
 namespace App\Models;
 
-use App\Library\BuiltInText;
-use App\Models\Concerns\InCollections;
 use Database\Factories\DocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,31 +12,21 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Carbon;
 
 /**
- * A catechism, creed, or other text (§4.5), either built in or the user's own.
- * A document without named sections has a single untitled section. A built-in
- * one has only the sections the user added.
+ * A text the user memorizes, such as a catechism, a creed, or a prayer
+ * (§4.5). It has sections of cards, the way a book has chapters of verses. A
+ * text without named sections has a single untitled one.
  *
  * @property int $id
  * @property int $user_id
- * @property BuiltInText|null $built_in_text
  * @property string $title
- * @property Carbon|null $archived_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'built_in_text', 'title'])]
+#[Fillable(['user_id', 'title'])]
 class Document extends Model
 {
     /** @use HasFactory<DocumentFactory> */
-    use HasFactory, InCollections;
-
-    /**
-     * What to call this kind of text on screen.
-     */
-    public function kind(): string
-    {
-        return $this->built_in_text?->kind() ?? 'Custom text';
-    }
+    use HasFactory;
 
     /**
      * Whether the user has said this is ESV text, by putting "ESV" in the
@@ -48,14 +35,6 @@ class Document extends Model
     public function isEsv(): bool
     {
         return preg_match('/\bESV\b/i', $this->title) === 1;
-    }
-
-    /**
-     * @param  Builder<self>  $query
-     */
-    public function scopeActive(Builder $query): void
-    {
-        $query->whereNull('archived_at');
     }
 
     /**
@@ -82,18 +61,5 @@ class Document extends Model
         return $this->hasManyThrough(Unit::class, Section::class)
             ->orderBy('sections.position')
             ->orderBy('units.position');
-    }
-
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
-    protected function casts(): array
-    {
-        return [
-            'built_in_text' => BuiltInText::class,
-            'archived_at' => 'datetime',
-        ];
     }
 }

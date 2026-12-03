@@ -1,0 +1,236 @@
+{
+    "note": "Recitations with the score range a fair teacher would give when grading for meaning. Word for word is graded without Claude (WordForWordTest). Run with `php artisan judge:eval` (uses the real API).",
+    "cases": [
+        {
+            "why": "Word perfect",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "for god so loved the world that he gave his only begotten son that whosoever believeth in him should not perish but have everlasting life",
+            "expect": [[100, 100]]
+        },
+        {
+            "why": "Modern English for KJV forms is free",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "for god so loved the world that he gave his only begotten son that whoever believes in him should not perish but have everlasting life",
+            "expect": [[98, 100]]
+        },
+        {
+            "why": "Homophones from the transcriber are free",
+            "items": [
+                {
+                    "label": "Genesis 4:2 (KJV)",
+                    "text": "And she again bare his brother Abel. And Abel was a keeper of sheep, but Cain was a tiller of the ground."
+                }
+            ],
+            "said": "and she again bear his brother able and able was a keeper of sheep but cane was a tiller of the ground",
+            "expect": [[97, 100]]
+        },
+        {
+            "why": "Restart and self-correction are free",
+            "items": [
+                {
+                    "label": "Romans 8:28 (KJV)",
+                    "text": "And we know that all things work together for good to them that love God, to them who are the called according to his purpose."
+                }
+            ],
+            "said": "and we know that all things and we know that all things work together for good to them that love god to them who are the uh called according to his plan sorry his purpose",
+            "expect": [[96, 100]]
+        },
+        {
+            "why": "Swapped clauses with same meaning: order not too important",
+            "items": [
+                {
+                    "label": "Proverbs 3:5 (KJV)",
+                    "text": "Trust in the LORD with all thine heart; and lean not unto thine own understanding."
+                }
+            ],
+            "said": "lean not unto thine own understanding and trust in the lord with all thine heart",
+            "expect": [[95, 100]]
+        },
+        {
+            "why": "One synonym",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "for god so loved the world that he gave his only begotten son that whosoever believeth in him should not perish but have eternal life",
+            "expect": [[97, 100]]
+        },
+        {
+            "why": "Negation dropped",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "for god so loved the world that he gave his only begotten son that whosoever believeth in him should perish but have everlasting life",
+            "expect": [[0, 50]]
+        },
+        {
+            "why": "Last clause missing",
+            "items": [
+                {
+                    "label": "Romans 8:28 (KJV)",
+                    "text": "And we know that all things work together for good to them that love God, to them who are the called according to his purpose."
+                }
+            ],
+            "said": "and we know that all things work together for good to them that love god",
+            "expect": [[45, 75]]
+        },
+        {
+            "why": "Unrelated",
+            "items": [
+                {
+                    "label": "Psalm 23:1 (KJV)",
+                    "text": "The LORD is my shepherd; I shall not want."
+                }
+            ],
+            "said": "in the beginning god created the heaven and the earth",
+            "expect": [[0, 10]]
+        },
+        {
+            "why": "Wrong name",
+            "items": [
+                {
+                    "label": "Matthew 16:18 (KJV)",
+                    "text": "And I say also unto thee, That thou art Peter, and upon this rock I will build my church; and the gates of hell shall not prevail against it."
+                }
+            ],
+            "said": "and i say also unto thee that thou art paul and upon this rock i will build my church and the gates of hell shall not prevail against it",
+            "expect": [[80, 95]]
+        },
+        {
+            "why": "Reference said aloud, short verse with 'shall' for 'will'",
+            "items": [
+                {
+                    "label": "Psalm 23:1 (KJV)",
+                    "text": "The LORD is my shepherd; I shall not want."
+                }
+            ],
+            "said": "psalm 23 1 the lord is my shepherd i will not want",
+            "expect": [[97, 100]]
+        },
+        {
+            "why": "Numbers as words",
+            "items": [
+                {
+                    "label": "Revelation 7:4 (KJV)",
+                    "text": "And I heard the number of them which were sealed: and there were sealed an hundred and forty and four thousand of all the tribes of the children of Israel."
+                }
+            ],
+            "said": "and i heard the number of them which were sealed and there were sealed 144000 of all the tribes of the children of israel",
+            "expect": [[97, 100]]
+        },
+        {
+            "why": "Three verses: perfect, one skipped, one half done",
+            "items": [
+                {
+                    "label": "Psalm 1:1 (KJV)",
+                    "text": "Blessed is the man that walketh not in the counsel of the ungodly, nor standeth in the way of sinners, nor sitteth in the seat of the scornful."
+                },
+                {
+                    "label": "Psalm 1:2 (KJV)",
+                    "text": "But his delight is in the law of the LORD; and in his law doth he meditate day and night."
+                },
+                {
+                    "label": "Psalm 1:3 (KJV)",
+                    "text": "And he shall be like a tree planted by the rivers of water, that bringeth forth his fruit in his season; his leaf also shall not wither; and whatsoever he doeth shall prosper."
+                }
+            ],
+            "said": "blessed is the man that walketh not in the counsel of the ungodly nor standeth in the way of sinners nor sitteth in the seat of the scornful and he shall be like a tree planted by the rivers of water that bringeth forth his fruit in his season",
+            "expect": [
+                [97, 100],
+                [0, 0],
+                [35, 70]
+            ]
+        },
+        {
+            "why": "Cards: question read aloud, then a perfect answer; second card skipped",
+            "items": [
+                {
+                    "label": "What is the chief end of man?",
+                    "text": "Man's chief end is to glorify God, and to enjoy him for ever."
+                },
+                {
+                    "label": "What rule hath God given to direct us how we may glorify and enjoy him?",
+                    "text": "The Word of God, which is contained in the Scriptures of the Old and New Testaments, is the only rule to direct us how we may glorify and enjoy him."
+                }
+            ],
+            "said": [
+                "what is the chief end of man mans chief end is to glorify god and to enjoy him forever",
+                ""
+            ],
+            "expect": [
+                [98, 100],
+                [0, 0]
+            ]
+        },
+        {
+            "why": "Creed with small slips",
+            "items": [
+                {
+                    "label": "The Apostles' Creed",
+                    "text": "I believe in God, the Father almighty, creator of heaven and earth."
+                }
+            ],
+            "said": "i believe in god the father almighty maker of heaven and earth",
+            "expect": [[90, 100]]
+        },
+        {
+            "why": "Several words added that add meaning",
+            "items": [
+                {
+                    "label": "Philippians 4:13 (KJV)",
+                    "text": "I can do all things through Christ which strengtheneth me."
+                }
+            ],
+            "said": "i can do all things through christ who strengthens me every single day of my life",
+            "expect": [[70, 92]]
+        },
+        {
+            "why": "A paraphrase that keeps the ideas",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "god loved everyone so much he sent jesus so anyone who trusts him gets to live forever",
+            "expect": [[80, 100]]
+        },
+        {
+            "why": "Reversed meaning",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "god loved the world so much that he gave his only son so that everyone who believes in him will perish",
+            "expect": [[0, 50]]
+        },
+        {
+            "why": "The second half missing",
+            "items": [
+                {
+                    "label": "John 3:16 (KJV)",
+                    "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+                }
+            ],
+            "said": "god loved the world so much that he gave his only son",
+            "expect": [[35, 70]]
+        }
+    ]
+}

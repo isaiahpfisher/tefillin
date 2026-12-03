@@ -5,16 +5,12 @@ namespace App\Library;
 use RuntimeException;
 
 /**
- * The catechisms and creeds that come with the app (§4.5), in the order
- * they're listed. Like the KJV, each is public domain, the same for everyone,
- * and can't be edited. The words are in resources/data/texts.
- *
- * Items are numbered from 1, so a question in the catechism has its usual
- * number. Schedules and history depend on these
- * values and numbers, so never change them. Correcting an item's words is
- * fine, and corrects it for everyone.
+ * Catechisms and creeds anyone can start from (§4.5). Adding one copies its
+ * words into an ordinary text the user owns, like one they pasted in. The
+ * words are in resources/data/texts, public domain, with the spellings a
+ * transcriber writes.
  */
-enum BuiltInText: string
+enum StarterText: string
 {
     case ApostlesCreed = 'apostles-creed';
     case NiceneCreed = 'nicene-creed';
@@ -22,26 +18,35 @@ enum BuiltInText: string
     case ChalcedonianDefinition = 'chalcedonian-definition';
     case ShorterCatechism = 'westminster-shorter-catechism';
 
+    /** A long catechism is split into sections of this many questions, so each can be practiced in one sitting. */
+    private const QUESTIONS_PER_SECTION = 10;
+
     public function title(): string
     {
         return $this->data()['title'];
     }
 
-    /**
-     * Questions are added one by one, like verses. A creed is added whole.
-     */
-    public function hasQuestions(): bool
-    {
-        return $this === self::ShorterCatechism;
-    }
-
     public function kind(): string
     {
-        return $this->hasQuestions() ? 'Catechism' : 'Creed';
+        return $this === self::ShorterCatechism ? 'Catechism' : 'Creed';
     }
 
     /**
-     * @return array<int, array{prompt: string|null, text: string}> By number.
+     * A sentence about what it is, for choosing one.
+     */
+    public function description(): string
+    {
+        return match ($this) {
+            self::ApostlesCreed => 'The oldest summary of the faith, in three parts.',
+            self::NiceneCreed => 'The creed of AD 381, as Protestant churches say it.',
+            self::AthanasianCreed => 'On the Trinity and the person of Christ.',
+            self::ChalcedonianDefinition => 'On Christ, truly God and truly man (AD 451).',
+            self::ShorterCatechism => '107 questions and answers, in sections of ten.',
+        };
+    }
+
+    /**
+     * @return non-empty-list<array{prompt: string|null, text: string}>
      */
     public function items(): array
     {
@@ -49,26 +54,41 @@ enum BuiltInText: string
     }
 
     /**
-     * @return array{prompt: string|null, text: string}|null
+     * Sections as the text editor saves them.
+     *
+     * @return non-empty-list<array{title: string|null, units: non-empty-list<array{prompt: string|null, recitation_text: string}>}>
      */
-    public function item(int $number): ?array
+    public function sections(): array
     {
-        return $this->items()[$number] ?? null;
+        $units = array_map(fn (array $item) => ['prompt' => $item['prompt'], 'recitation_text' => $item['text']], $this->items());
+
+        if (count($units) <= self::QUESTIONS_PER_SECTION) {
+            return [['title' => null, 'units' => $units]];
+        }
+
+        $sections = [];
+
+        foreach (array_chunk($units, self::QUESTIONS_PER_SECTION) as $index => $chunk) {
+            $first = $index * self::QUESTIONS_PER_SECTION + 1;
+            $sections[] = ['title' => 'Questions '.$first.'–'.($first + count($chunk) - 1), 'units' => $chunk];
+        }
+
+        return $sections;
     }
 
     /**
-     * @return array{title: string, items: array<int, array{prompt: string|null, text: string}>}
+     * @return array{title: string, items: non-empty-list<array{prompt: string|null, text: string}>}
      */
     private function data(): array
     {
-        /** @var array<string, array{title: string, items: array<int, array{prompt: string|null, text: string}>}> $loaded */
+        /** @var array<string, array{title: string, items: non-empty-list<array{prompt: string|null, text: string}>}> $loaded */
         static $loaded = [];
 
         return $loaded[$this->value] ??= $this->load();
     }
 
     /**
-     * @return array{title: string, items: array<int, array{prompt: string|null, text: string}>}
+     * @return array{title: string, items: non-empty-list<array{prompt: string|null, text: string}>}
      */
     private function load(): array
     {
@@ -79,12 +99,7 @@ enum BuiltInText: string
             throw new RuntimeException("Cannot read {$path}.");
         }
 
-        /** @var array{title: string, items: non-empty-list<array{prompt: string|null, text: string}>} $data */
-        $data = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
-
-        return [
-            'title' => $data['title'],
-            'items' => array_combine(range(1, count($data['items'])), $data['items']),
-        ];
+        /** @var array{title: string, items: non-empty-list<array{prompt: string|null, text: string}>} */
+        return json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
     }
 }

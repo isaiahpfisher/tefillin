@@ -323,7 +323,7 @@ export function DocumentEditor({
             </div>
 
             {sections.length > 0 && (
-                <div className="max-w-prose space-y-1 text-sm text-muted-foreground">
+                <div className="space-y-1 text-sm text-muted-foreground">
                     <h2 className="font-semibold text-foreground">Sections</h2>
                     <p>
                         Group items into sections, such as “Questions 1–10,” to

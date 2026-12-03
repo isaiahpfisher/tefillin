@@ -3,7 +3,7 @@
 namespace App\Enums;
 
 /**
- * The FSRS grades, banded relative to the accuracy threshold (§5.7).
+ * The FSRS grades, banded relative to the passing score (§5.7).
  */
 enum Grade: string
 {
@@ -27,6 +27,29 @@ enum Grade: string
 
     /** A passing score from this percentage up is Good. Hard is only for lower ones. */
     public const GOOD_FROM = 90;
+
+    /** From this score up is Easy: word-perfect, or only differences that don't count. */
+    public const EASY_FROM = 98;
+
+    /**
+     * The grade for a score out of 100 (§5.7):
+     *
+     * | Grade | Score                                  |
+     * | ----- | -------------------------------------- |
+     * | Again | below the passing score                |
+     * | Hard  | passing, below 90                      |
+     * | Good  | 90 to below 98, and passing            |
+     * | Easy  | 98 or more, and passing                |
+     */
+    public static function forScore(float $score, int $threshold): self
+    {
+        return match (true) {
+            $score < $threshold => self::Again,
+            $score >= self::EASY_FROM => self::Easy,
+            $score >= self::GOOD_FROM => self::Good,
+            default => self::Hard,
+        };
+    }
 
     /**
      * Uses integer arithmetic so band edges are exact (§5.7).

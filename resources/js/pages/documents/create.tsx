@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { index as builtInTexts } from '@/routes/built-in-texts';
+import { add } from '@/routes/library';
 import { index as library } from '@/routes/library';
 import { errorProps } from '@/lib/utils';
 
@@ -117,17 +117,17 @@ export default function CreateDocument() {
                                 id="text-error"
                                 message={http.errors.text}
                             />
-                            <p className="max-w-prose text-sm text-muted-foreground">
+                            <p className="text-sm text-muted-foreground">
                                 The Westminster Shorter Catechism and four
-                                creeds are built in.{' '}
+                                creeds are ready to add.{' '}
                                 <Link
-                                    href={builtInTexts()}
+                                    href={add({ query: { tab: 'creeds' } })}
                                     className="font-medium text-foreground underline underline-offset-4"
                                 >
                                     Add one of those instead
                                 </Link>
                             </p>
-                            <p className="max-w-prose text-sm text-muted-foreground">
+                            <p className="text-sm text-muted-foreground">
                                 To group items into sections, put a heading like{' '}
                                 <code className="font-reference">
                                     ## Questions 1–10
