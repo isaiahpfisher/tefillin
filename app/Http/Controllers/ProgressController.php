@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Unit;
 use App\Models\User;
 use App\Progress\OverallProgress;
+use App\Progress\ReviewGaps;
 use App\Progress\TroubleWords;
 use App\Recitation\RecitationPrompts;
 use App\Recitation\RecitationResults;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -26,9 +28,10 @@ class ProgressController extends Controller
         return Inertia::render('progress/index', [...$progress->for($user), 'threshold' => $user->threshold]);
     }
 
-    public function unit(Request $request, Unit $unit, TroubleWords $trouble, RecitationResults $results): Response
+    public function unit(Request $request, Unit $unit, TroubleWords $trouble, RecitationResults $results, ReviewGaps $gaps): Response
     {
-        abort_unless($unit->user_id === $this->user($request)->id, 404);
+        $user = $this->user($request);
+        abort_unless($unit->user_id === $user->id, 404);
 
         $attempts = $unit->attempts()->with('attemptable.reviewState')->latest('id')->limit(self::HISTORY_ATTEMPTS)->get();
         $texts = $results->texts($attempts->all());
@@ -43,6 +46,7 @@ class ProgressController extends Controller
             'archived' => $unit->archived_at !== null,
             'attempts' => $attempts->map(fn ($attempt) => $results->attempt($attempt, $texts[$attempt->id] ?? null))->values(),
             'trouble_words' => $trouble->from($attempts),
+            ...$gaps->for($unit, CarbonImmutable::parse($user->today()->date)),
         ]);
     }
 

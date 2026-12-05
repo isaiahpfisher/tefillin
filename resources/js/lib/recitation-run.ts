@@ -1031,7 +1031,7 @@ function messageFrom(reply: Reply, fallback: string): string {
     }
 }
 
-function microphoneError(error: unknown): string {
+export function microphoneError(error: unknown): string {
     switch (error instanceof DOMException ? error.name : '') {
         case 'NotFoundError':
         case 'OverconstrainedError':
@@ -1044,7 +1044,7 @@ function microphoneError(error: unknown): string {
     }
 }
 
-function xsrfToken(): string {
+export function xsrfToken(): string {
     const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
 
     return match ? decodeURIComponent(match[1]) : '';

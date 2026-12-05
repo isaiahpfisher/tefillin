@@ -1,0 +1,62 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "tefillin",
+  "title": "Tefillin",
+  "description": "Recite verses and texts from your Tefillin library, graded as you'd be on the web.",
+  "icon": "icon.png",
+  "author": "isaiahpfisher",
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "commands": [
+    {
+      "name": "library",
+      "title": "Recite from Library",
+      "subtitle": "Tefillin",
+      "description": "Browse your library and recite a verse, chapter, or text.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "server",
+      "title": "Server",
+      "description": "Your Tefillin address, as shown in Settings › Raycast.",
+      "type": "textfield",
+      "required": true,
+      "default": "https://tefillin.test",
+      "placeholder": "https://tefillin.test"
+    },
+    {
+      "name": "token",
+      "title": "Token",
+      "description": "Make one in Tefillin, in Settings › Raycast.",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.15.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.0",
+    "@types/node": "^22.13.5",
+    "@types/react": "^19.2.0",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.7.2"
+  },
+  "scripts": {
+    "recorder": "swiftc -O -swift-version 5 recorder/Recorder.swift -o assets/tefillin-recorder",
+    "build": "npm run recorder && ray build",
+    "dev": "npm run recorder && ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "types:check": "tsc --noEmit"
+  }
+}

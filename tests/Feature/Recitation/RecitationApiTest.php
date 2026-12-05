@@ -320,9 +320,9 @@ test('finishing grades, schedules, records the attempt, and returns results', fu
     postRecitation('finish', ['audio' => audioUpload()], $session)
         ->assertOk()
         ->assertJsonPath('score', 100)
-        ->assertJsonPath('grade', Grade::Easy->value)
+        ->assertJsonPath('grade', Grade::Good->value)
         ->assertJsonPath('threshold', 85)
-        ->assertJsonPath('units.0.grade', Grade::Easy->value)
+        ->assertJsonPath('units.0.grade', Grade::Good->value)
         ->assertJsonPath('units.0.score', 100)
         ->assertJsonPath('units.0.label', 'First question?')
         ->assertJsonPath('units.0.text', SECRET_ONE)
@@ -337,7 +337,7 @@ test('finishing grades, schedules, records the attempt, and returns results', fu
     expect($attempt->transcript)->toBe(SECRET_ONE)
         ->and($attempt->target_text)->toBe(SECRET_ONE)
         ->and($attempt->threshold)->toBe(85)
-        ->and($attempt->grade)->toBe(Grade::Easy)
+        ->and($attempt->grade)->toBe(Grade::Good)
         ->and($session->fresh()->transcript)->toBeNull()
         ->and($this->first->fresh()->reviewState->reviews)->toBe(1)
         ->and($session->fresh()->isCompleted())->toBeTrue();
@@ -349,7 +349,7 @@ test('a run grades each unit on its own', function () {
 
     $response = postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk();
 
-    expect(array_column($response->json('units'), 'grade'))->toBe(['easy', 'again'])
+    expect(array_column($response->json('units'), 'grade'))->toBe(['good', 'again'])
         ->and(array_column($response->json('units'), 'skipped'))->toBe([false, true])
         ->and(Attempt::count())->toBe(2)
         ->and($this->first->fresh()->reviewState->reviews)->toBe(1)
@@ -373,7 +373,7 @@ test('a transcription failure is never graded, and the recording can be resubmit
 
     $this->transcriber->push(SECRET_ONE);
 
-    postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk()->assertJsonPath('units.0.grade', 'easy');
+    postRecitation('finish', ['audio' => audioUpload()], $session)->assertOk()->assertJsonPath('units.0.grade', 'good');
 
     expect($this->judge->calls)->toHaveCount(1);
 });

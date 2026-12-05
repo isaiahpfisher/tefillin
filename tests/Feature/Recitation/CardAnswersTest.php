@@ -80,10 +80,10 @@ test('answering every card perfectly passes, even after reading each question al
         ->and($this->judge->calls)->toBe([]);
 
     finishCards($session, 3)->assertOk()
-        ->assertJsonPath('grade', 'easy')
-        ->assertJsonPath('units.0.grade', 'easy')
-        ->assertJsonPath('units.1.grade', 'easy')
-        ->assertJsonPath('units.2.grade', 'easy')
+        ->assertJsonPath('grade', 'good')
+        ->assertJsonPath('units.0.grade', 'good')
+        ->assertJsonPath('units.1.grade', 'good')
+        ->assertJsonPath('units.2.grade', 'good')
         ->assertJsonPath('units.1.prompt', 'What is God?')
         ->assertJsonPath('units.1.label', 'What is God?')
         ->assertJsonPath('source', 'Catechism')
@@ -122,7 +122,7 @@ test('a single card recited in one recording is judged on the whole transcript',
 
     cardPost(route('recitations.finish', $session), ['audio' => UploadedFile::fake()->create('answer.webm', 10, 'audio/webm')])
         ->assertOk()
-        ->assertJsonPath('units.0.grade', 'easy')
+        ->assertJsonPath('units.0.grade', 'good')
         // Apostrophes come back straight.
         ->assertJsonPath('units.0.said', str_replace('’', "'", $said));
 
@@ -139,7 +139,7 @@ test('a wrong answer only affects its own card', function () {
 
     $results = finishCards($session, 3)->assertOk()->json();
 
-    expect(array_column($results['units'], 'grade'))->toBe(['easy', 'again', 'easy'])
+    expect(array_column($results['units'], 'grade'))->toBe(['good', 'again', 'good'])
         ->and(array_column($results['units'], 'skipped'))->toBe([false, false, false])
         ->and(Attempt::pluck('transcript')->unique())->toHaveCount(2);
 });
@@ -153,7 +153,7 @@ test('a card the user did not know is missed, and nothing is transcribed', funct
 
     $results = finishCards($session, 3)->assertOk()->json();
 
-    expect(array_column($results['units'], 'grade'))->toBe(['easy', 'again', 'easy'])
+    expect(array_column($results['units'], 'grade'))->toBe(['good', 'again', 'good'])
         ->and(array_column($results['units'], 'skipped'))->toBe([false, true, false])
         ->and($results['units'][1]['said'])->toBe('')
         ->and($this->transcriber->calls())->toHaveCount(2);
@@ -235,7 +235,7 @@ test('hints stay within the current card and count against it', function () {
     // Each hint costs its share of the card: all eight of the second, one of the third's ten.
     expect(array_column($results['units'], 'hinted'))->toBe([[], ['God', 'is', 'a', 'Spirit,', 'infinite,', 'eternal,', 'and', 'unchangeable.'], ['There']])
         ->and(array_column($results['units'], 'score'))->toEqual([100, 0, 90])
-        ->and(array_column($results['units'], 'grade'))->toBe([Grade::Easy->value, Grade::Again->value, Grade::Good->value]);
+        ->and(array_column($results['units'], 'grade'))->toBe([Grade::Good->value, Grade::Again->value, Grade::Hard->value]);
 });
 
 test('someone else cannot answer, and a card must exist', function () {

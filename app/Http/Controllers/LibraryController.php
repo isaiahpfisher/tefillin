@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Bible\Book;
 use App\Bible\InvalidReference;
 use App\Bible\VerseRange;
+use App\Finding\PassageSearch;
 use App\Http\Requests\Library\AddScriptureRequest;
 use App\Http\Requests\Library\AddVerseRangesRequest;
 use App\Library\AddedScripture;
@@ -13,6 +14,7 @@ use App\Library\EsvLimitExceeded;
 use App\Library\LibraryItems;
 use App\Library\LibraryTree;
 use App\Library\MissingUnitText;
+use App\Library\PassagePreview;
 use App\Library\StarterText;
 use App\Library\UnitText;
 use App\Models\Attempt;
@@ -21,6 +23,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\Esv\EsvRequestFailed;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -30,11 +33,11 @@ use Inertia\Response;
 
 class LibraryController extends Controller
 {
-    public function index(Request $request, LibraryTree $tree): Response
+    public function index(Request $request, LibraryTree $tree): Response|JsonResponse
     {
         $user = $this->user($request);
 
-        return Inertia::render('library/index', [
+        return $this->page($request, 'library/index', [
             'bible' => $tree->bible($user),
             'texts' => $tree->texts($user),
         ]);
@@ -44,13 +47,24 @@ class LibraryController extends Controller
      * Adding something: Bible verses by reference or by browsing, or a text,
      * pasted in or started from a creed or catechism (§4.4, §4.5).
      */
-    public function add(Request $request): Response
+    public function add(Request $request, PassageSearch $search): Response
     {
+        $user = $this->user($request);
+        $find = PassageSearch::normalize($request->string('find')->toString());
+        $translation = Translation::available()->find($request->integer('translation')) ?? $user->defaultTranslation();
+        $finding = $find !== '' && $translation !== null && $search->available();
+
         return Inertia::render('library/add', [
             'tab' => in_array($request->query('tab'), ['creeds', 'own'], true) ? $request->query('tab') : 'bible',
-            'references' => $request->string('references')->limit(200, '')->toString(),
+            'references' => $finding ? $find : $request->string('references')->limit(200, '')->toString(),
             'translations' => Translation::available()->orderBy('code')->get(['id', 'code', 'name']),
-            'default_translation_id' => $this->user($request)->defaultTranslation()?->id,
+            'default_translation_id' => $finding ? $translation->id : $user->defaultTranslation()?->id,
+            // A description typed in place of a reference (§4.4).
+            'find' => $finding ? [
+                'request' => $find,
+                'translation' => ['id' => $translation->id, 'code' => $translation->code, 'is_esv' => $translation->isEsv()],
+            ] : null,
+            'found' => $finding ? Inertia::defer(fn () => $search->for($user, $find, $translation)) : null,
             'books' => array_map(fn (Book $book) => [
                 'number' => $book->value,
                 'label' => $book->label(),
@@ -67,17 +81,42 @@ class LibraryController extends Controller
         ]);
     }
 
-    public function store(AddScriptureRequest $request, AddScripture $add): RedirectResponse
+    public function store(AddScriptureRequest $request, AddScripture $add, PassageSearch $search): RedirectResponse
     {
         $translation = Translation::findOrFail($request->integer('translation_id'));
+        $references = $request->string('references')->toString();
 
         try {
-            $added = $add($this->user($request), $translation, $request->string('references')->toString());
-        } catch (InvalidReference|EsvLimitExceeded $e) {
+            $added = $add($this->user($request), $translation, $references);
+        } catch (InvalidReference $e) {
+            // No book in it, so it may be a description, like "armor of God".
+            if ($e->noBook && $search->available()) {
+                return to_route('library.add', ['find' => PassageSearch::normalize($references), 'translation' => $translation->id]);
+            }
+
+            throw ValidationException::withMessages(['references' => $e->getMessage()]);
+        } catch (EsvLimitExceeded $e) {
             throw ValidationException::withMessages(['references' => $e->getMessage()]);
         }
 
-        return $this->added($added, $translation);
+        return $request->input('after') === 'learn'
+            ? $this->learnNow($added, $translation)
+            : $this->added($added, $translation);
+    }
+
+    /**
+     * What a typed reference would add, shown as the user types (§4.4).
+     */
+    public function preview(Request $request, PassagePreview $preview): JsonResponse
+    {
+        $validated = $request->validate([
+            'references' => ['required', 'string', 'max:1000'],
+            'translation_id' => ['required', 'integer', Translation::choiceRule()],
+        ]);
+
+        $translation = Translation::findOrFail($request->integer('translation_id'));
+
+        return response()->json($preview->for($this->user($request), $validated['references'], $translation));
     }
 
     public function addRanges(AddVerseRangesRequest $request, AddScripture $add): RedirectResponse
@@ -93,7 +132,7 @@ class LibraryController extends Controller
         return $this->added($added, $translation);
     }
 
-    public function chapter(Request $request, Translation $translation, int $bookNumber, int $chapter, UnitText $text): Response
+    public function chapter(Request $request, Translation $translation, int $bookNumber, int $chapter, UnitText $text): Response|JsonResponse
     {
         $book = Book::tryFrom($bookNumber);
 
@@ -118,7 +157,7 @@ class LibraryController extends Controller
             $texts = null;
         }
 
-        return Inertia::render('library/chapter', [
+        return $this->page($request, 'library/chapter', [
             'translation' => [
                 'code' => $translation->code,
                 'name' => $translation->name,
@@ -193,6 +232,25 @@ class LibraryController extends Controller
             $unit->reviewState->isMature() => 'memorized',
             default => 'learning',
         };
+    }
+
+    /**
+     * Straight into learning what was just added: the verses not yet started,
+     * or all of them if every one has been. A learning session covers one
+     * chapter, so anything wider goes to the usual place instead.
+     */
+    private function learnNow(AddedScripture $added, Translation $translation): RedirectResponse
+    {
+        $units = (new Collection($added->units))->load('reviewState');
+        $fresh = $units->filter(fn (Unit $unit) => $unit->reviewState === null);
+        $learn = $fresh->isNotEmpty() ? $fresh : $units;
+        $chapters = $learn->map(fn (Unit $unit) => "{$unit->book?->value}:{$unit->chapter}")->unique();
+
+        if ($learn->isEmpty() || $chapters->count() > 1) {
+            return $this->added($added, $translation);
+        }
+
+        return to_route('learn.show', ['units' => $learn->pluck('id')->values()->all()]);
     }
 
     /**

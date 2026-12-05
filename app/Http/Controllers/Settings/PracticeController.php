@@ -29,6 +29,8 @@ class PracticeController extends Controller
                 'live_feedback' => $user->live_feedback,
                 'auto_end_seconds' => $user->auto_end_seconds,
                 'stall_seconds' => $user->stall_seconds,
+                'new_per_day' => $user->new_per_day,
+                'review_pace' => $user->review_pace->value,
             ],
             'usage' => $quota->summary($user),
         ]);

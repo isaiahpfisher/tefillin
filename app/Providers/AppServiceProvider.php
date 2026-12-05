@@ -3,10 +3,18 @@
 namespace App\Providers;
 
 use Anthropic\Client;
+use App\Finding\ClaudeVerseFinder;
+use App\Finding\FakeVerseFinder;
+use App\Finding\NoVerseFinder;
+use App\Finding\VerseFinder;
 use App\Grading\Judge\ClaudeJudge;
 use App\Grading\Judge\CohereJudge;
 use App\Grading\Judge\FakeJudge;
 use App\Grading\Judge\RecitationJudge;
+use App\Learning\ClaudeMemoryAidWriter;
+use App\Learning\FakeMemoryAidWriter;
+use App\Learning\MemoryAidWriter;
+use App\Learning\NoMemoryAidWriter;
 use App\Models\Document;
 use App\Models\Unit;
 use App\Models\User;
@@ -116,6 +124,34 @@ class AppServiceProvider extends ServiceProvider
                 config()->float('services.cohere.timeout'),
             ),
             'fake' => $this->guardFake('claude', new FakeJudge),
+            default => throw new InvalidArgumentException('Unsupported Claude driver ['.config('services.claude.driver').'].'),
+        });
+
+        // Memory aids for learning (§6.6) come from the same Claude account.
+        // Cohere only grades, so learning goes on without them there.
+        $this->app->singleton(MemoryAidWriter::class, fn (): MemoryAidWriter => match (config('services.claude.driver')) {
+            'claude' => new ClaudeMemoryAidWriter(
+                new Client(apiKey: $this->requireKey('claude')),
+                config()->string('services.claude.model'),
+                config()->string('services.claude.effort'),
+                config()->float('services.claude.timeout'),
+            ),
+            'cohere' => new NoMemoryAidWriter,
+            'fake' => $this->guardFake('claude', new FakeMemoryAidWriter),
+            default => throw new InvalidArgumentException('Unsupported Claude driver ['.config('services.claude.driver').'].'),
+        });
+
+        // Finding verses by description (§4.4) uses the same Claude account.
+        // Under Cohere, typed references still work.
+        $this->app->singleton(VerseFinder::class, fn (): VerseFinder => match (config('services.claude.driver')) {
+            'claude' => new ClaudeVerseFinder(
+                new Client(apiKey: $this->requireKey('claude')),
+                config()->string('services.claude.model'),
+                config()->string('services.claude.effort'),
+                config()->float('services.claude.timeout'),
+            ),
+            'cohere' => new NoVerseFinder,
+            'fake' => $this->guardFake('claude', new FakeVerseFinder),
             default => throw new InvalidArgumentException('Unsupported Claude driver ['.config('services.claude.driver').'].'),
         });
     }

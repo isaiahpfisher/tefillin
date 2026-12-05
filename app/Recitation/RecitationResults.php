@@ -92,6 +92,11 @@ class RecitationResults
             'hinted' => $attempt->hinted ?? [],
             'practiced_on' => $attempt->practiced_on,
             'next_due_on' => $unit instanceof Unit ? $unit->reviewState?->due_on : null,
+            // What this recitation did to the schedule (§3.2). A second
+            // recitation the same day doesn't count, and leaves it alone.
+            'counted' => $attempt->counted,
+            'interval_before' => $attempt->interval_before,
+            'interval_after' => $attempt->interval_after,
         ];
     }
 

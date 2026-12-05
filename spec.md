@@ -15,9 +15,8 @@ Tefillin is a web app for memorizing Scripture and other texts by reciting them 
 
 ### 1.2 Non-goals (v1)
 
-- Teaching or learning mode. Users come to Tefillin when they're ready to test themselves.
 - Commercial distribution.
-- Native mobile or desktop apps. The web app is responsive and works in mobile browsers, but there are no store apps.
+- Native mobile or desktop apps. The web app is responsive and works in mobile browsers, but there are no store apps. A private Raycast extension (`raycast/`) is the one exception: a second client for browsing the library and reciting, using the same API and rules.
 - Offline use.
 
 ### 1.3 Platform and constraints
@@ -31,16 +30,17 @@ Tefillin is a web app for memorizing Scripture and other texts by reciting them 
 
 ### 1.4 Architecture
 
-| Layer         | Technology | Responsibilities                                                                                                |
-| ------------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
-| Backend       | Laravel    | Auth, database, FSRS scheduling, ESV API calls, Whisper API proxy, live alignment, Claude grading, usage quotas |
-| Frontend      | React      | Library, home screen, recitation session, results, history                                                      |
-| UI components | shadcn/ui  | Shared component library and styling                                                                            |
+| Layer         | Technology        | Responsibilities                                                                                                |
+| ------------- | ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| Backend       | Laravel           | Auth, database, FSRS scheduling, ESV API calls, Whisper API proxy, live alignment, Claude grading, usage quotas |
+| Frontend      | React             | Library, home screen, recitation session, results, history                                                      |
+| UI components | shadcn/ui         | Shared component library and styling                                                                            |
+| Raycast       | TypeScript, Swift | Browse the library and recite from Raycast, signed in with a token from Settings › Raycast                      |
 
 Principles:
 
 - **The server is authoritative for grading.** Laravel sends the final transcript and the text to Claude (§5), and records the grade and schedule. The browser never computes a grade.
-- **The target text is never sent to the browser during a recitation.** The client receives only the prompt, how far through it is (§6.3), and hinted words one at a time. This keeps "never reveals the target" true at the network level, not just in the UI.
+- **The target text is never sent to the browser during a recitation.** The client receives only the prompt, how far through it is (§6.3), and hinted words one at a time. This keeps "never reveals the target" true at the network level, not just in the UI. Learning (§6.6) shows the text on purpose; it isn't a recitation and has no session.
 - **API keys (Whisper, ESV, Claude) live only on the server.** For live feedback the browser streams to the transcription provider with a single-use token our server mints (§5.9), never the key itself.
 
 ---
@@ -67,12 +67,15 @@ Principles:
 
 ### 3.2 Algorithm
 
-- FSRS, using four grades: **Again / Hard / Good / Easy**.
-- Every recitation counts as a review, including free practice before an item is due. FSRS's handling of early reviews applies.
+- FSRS-6 with its default weights, using the grades **Again / Hard / Good**. **Easy is never given automatically**: FSRS treats it as a rare "this was too easy" press with a large bonus, and a perfect recitation is the normal result here, so the bonus would compound on every review.
+- **Aim high, cap low.** Intervals target **95% recall** (97% at the "more often" pace, §10), and no interval is longer than **180 days**, so every verse comes back at least twice a year. A verse recited perfectly every time comes back after 1, 3, 8, 19, 43, 89 and 175 days, then every 180.
+- **The first recitation of a practice day moves the schedule.** Later ones that day, including free practice, are recorded and shown as practice, but don't change it, so three tries on day one can't push a verse weeks out. FSRS's handling of early reviews applies to the first recitation of a day, even before the item is due.
+- `php artisan tefillin:reschedule` re-grades past recitations under the current bands and replays them, to rebuild every schedule after these rules change.
 
 ### 3.3 Entering the schedule
 
-- There is no learning phase. A verse or card enters the schedule on its **first recitation**, and that first grade sets its initial interval.
+- There is no learning phase in the schedule. A verse or card enters the schedule on its **first recitation**, and that first grade sets its initial interval.
+- Learning a verse or card (§6.6) is practice before that first recitation. It records nothing and never schedules.
 
 ### 3.4 Grading is automatic and final
 
@@ -106,6 +109,7 @@ These follow Crossway's ESV API terms (api.esv.org, read December 2, 2026). Exce
 - **Rate limits** for the whole app: 60 requests a minute, 1,000 an hour, 5,000 a day. Past any of them, `HttpEsvClient` fails without sending, and the user is told to try again.
 - **At most 500 verses cached.** A recitation caches its text so live feedback and hints don't refetch it, then forgets it when it ends, or after an hour. A running count across all recitations keeps the cache at 500 verses or fewer; past that, a recitation fetches its text each time instead (`SessionText`). Use an in-memory store in production (`ESV_CACHE_STORE`).
 - **Attempt history** keeps the user's transcript and Claude's notes, which quote only the words that differed with a word or two around them. It keeps no copy of the text (§8.1).
+- **Memory aids** (§6.6) written from ESV API text are shown and never stored. A custom text marked ESV is already stored as the user's own, so its aids are too.
 - The ESV moves 16 verses to footnotes, such as Matthew 17:21, so its API has no text for them. They're left out of ESV chapters and can't be added alone.
 
 **Showing it**
@@ -126,8 +130,10 @@ These follow Crossway's ESV API terms (api.esv.org, read December 2, 2026). Exce
 
 Two batch-friendly methods:
 
-1. **Type references** — e.g., `Rom 8:28–39; Ps 23; John 1:1–14`. Common book abbreviations are parsed. Multiple references are separated by semicolons or commas. `John 3:16,18` adds two verses, `Ps 23, 24` adds two chapters, and a reference without a book uses the one before it (`Rom 8:28; 12:1–2`).
-2. **Browse** — pick a book, then check off chapters or verse ranges.
+1. **Type references**, e.g. `Rom 8:28–39; Ps 23; John 1:1–14`. As the user types, a preview card shows what would be added: its label, how many verses, and the text (up to 60 verses; ESV text is fetched for the preview, never stored). **Add and learn it now** adds it and opens learning (§6.6) for the verses not yet started, when they're in one chapter. **Add for later** adds it and goes to its chapter. One translation choice, starting from Settings, applies to the whole page. Common book abbreviations are parsed. Multiple references are separated by semicolons or commas. `John 3:16,18` adds two verses, `Ps 23, 24` adds two chapters, and a reference without a book uses the one before it (`Rom 8:28; 12:1–2`).
+2. **Browse** (folded away under "Or browse by book"): pick a book, then check off chapters or verse ranges.
+
+3. **Describe it**: if what's typed in the reference box names no book, such as "verses about the armor of God", "the love chapter" or "Romns 8", it's searched for instead. Claude suggests up to six passages, best first, each with a one-line reason. Claude returns **references only**: each is checked by the reference parser, and longer than 60 verses, overlapping one before it, or unreadable is dropped. Each passage is shown on a card with its text in the chosen translation, from our verses or the ESV API (with the notice), ticked unless it's already in the library. The user unticks any they don't want and adds the rest. A reference with a book but wrong numbers ("Romans 99") still gets the parser's error, and so does every input when Claude isn't available. Searches are cached for 7 days (references only, never text), and each user can make 20 uncached searches an hour. The instructions are in `resources/prompts/find-verses.md`.
 
 Every addition becomes verses, filed under their translation, book, and chapter. Adding verses already in the library skips them, so adding a whole chapter fills in the rest.
 
@@ -238,14 +244,13 @@ If items were recited in a different order, each is graded on what was said for 
 - The user sets a **passing score**. Default: **85%**.
 - A score below the threshold `T` fails. Passing scores are graded:
 
-| Grade     | Score        |
-| --------- | ------------ |
-| **Again** | < T          |
-| **Hard**  | T to < 90%   |
-| **Good**  | 90% to < 98% |
-| **Easy**  | 98% or more  |
+| Grade     | Score       |
+| --------- | ----------- |
+| **Again** | < T         |
+| **Hard**  | T to < 98%  |
+| **Good**  | 98% or more |
 
-A threshold of 90% or more has no Hard band. A group of verses gets an overall score on the results screen, weighted by length, but each verse is graded and scheduled on its own.
+Easy is never given (§3.2). A threshold of 98% or more has no Hard band. A group of verses gets an overall score on the results screen, weighted by length, but each verse is graded and scheduled on its own.
 
 ### 5.8 Following along live
 
@@ -271,7 +276,7 @@ The word aligner from v1 (`RecitationGrader`) no longer grades. It follows the l
     - **Offline at start:** the Start button is disabled with a "No connection" message.
     - **Live request fails mid-recitation:** recording continues; the live display pauses with a small indicator. Live failures never affect grading.
     - **Final request fails:** the browser retries automatically (up to 3 times). It keeps the recording in memory, so if retries fail the user can press **"Try again"** to resubmit without reciting again. The browser warns before the user leaves. If they leave anyway, the attempt is **discarded, not graded** and the schedule is unchanged. A transcription failure must never be scored as a memory failure.
-- **Usage quota:** because we pay for transcription, each user has a **daily transcription allowance** (default 60 minutes of recorded audio, configurable server-side). Live interim requests don't count against it. Finished recordings do, and so does audio transcribed for a hint (§5.5). Once it's used up, hints use the last known position. When the allowance is used up, Start is disabled until the next day with a clear message. The settings page shows usage for the day.
+- **Usage quota:** because we pay for transcription, each user has a **daily transcription allowance** (default 60 minutes of recorded audio, configurable server-side). Live interim requests don't count against it, and neither does listening while learning (§6.6), which streams but records nothing. Once the allowance is used up, learning stops listening and moves on by hand. Finished recordings do, and so does audio transcribed for a hint (§5.5). Once it's used up, hints use the last known position. When the allowance is used up, Start is disabled until the next day with a clear message. The settings page shows usage for the day.
 - **Rate limiting:** the transcription endpoints are rate-limited per user to prevent abuse of our key. Sign-ups are limited to 20 attempts an hour from one address (§12).
 
 ### 5.10 Grading mode
@@ -328,15 +333,32 @@ Configurable: **on** or **off**.
 
 ### 6.5 Results screen
 
-- A verdict and the score, stamped in red or green pencil, against the score needed to pass, with the grade and the next review date.
+- A verdict and the score, stamped once in red or green pencil, against the score needed to pass, with the grade and **how the recitation changed the schedule**: "Back in 19 days · was 8 days", "Back tomorrow, so it sticks" after a miss, or "Practice only" when it wasn't the first recitation of the day (§3.2).
+- The next step comes right under the score: the next item in today's practice (which may be a new one to learn), reciting again, learning it again after a miss, or going back.
 - Claude's one-line summary for each verse or card, written in the margin in pencil.
 - The text as written, with every note marked on it (`marks.ts`): changed words underlined with what was said crossed out above, missed words tinted, additions as a caret, and differences that didn't count dotted with what was said above, not crossed out. Hinted words are highlighted. The line always reads as the text.
 - Verses, or a creed's parts, are shown as one text on one card, numbered. Cards are shown one per card, with their question.
 - **What the user said, always and in full**, with the parts that cost points marked.
 - Each note listed with the words around it, what was said, and Claude's explanation, those that cost points first.
-- With several verses or cards, a strip of each one's score, linked to its marks.
+- With several cards, one card at a time under tabs that show each one's score. With several verses, tabs switch each verse's grade, schedule and notes.
 - If the user stopped early, how many cards weren't graded.
-- Buttons for the next item due, reciting again, and going back.
+
+### 6.6 Learning
+
+Before a verse or card is recited, it can be learned. Learning shows the text, listens, and fades the words, so the first recitation isn't a cold test.
+
+- **Where:** "Learn" on each new verse or card in a chapter or text ("Learn again" in its menu once started), "Learn these" for picked ones, "Learn the next new one" at the top, new items in today's practice (§7.1), and "Add and learn it now" (§4.4). Its scope is the same as a recitation's: one chapter, or one section.
+- **Rounds:** each verse or card is said aloud five times, one at a time:
+    1. Every word shown.
+    2. A third of the words blanked, the longer, less common words first.
+    3. Two thirds blanked, including all of round 2's.
+    4. Only first letters, as with First letters in the library.
+    5. Nothing but the reference or question.
+- **Ink:** words not yet said are muted. As the live transcript reaches each word, it's inked in, and in round 5 it appears. Following along is done in the browser and is forgiving: a near miss counts, and words that match nothing nearby (fillers, a restart, the reference) are passed over. A round ends when its last word is reached, or by hand with the space bar or **Next round**.
+- **Next word:** H or **Next word** reveals the next word with a highlight. It's free, since learning isn't graded.
+- **Memory aid:** Claude writes a short aid for each verse or card: its **shape** (how it's built), a **picture** to hold onto, and the words to **watch** for. It quotes only the text's own words and doesn't explain or teach. Aids load after the page, are kept for next time while the text is unchanged, and are written for at most 12 verses or cards at once. Learning works without one if Claude is unavailable. The instructions are in `resources/prompts/memory-aid.md`.
+- **Afterwards:** **Recite it for real** opens the recitation, ready to start. That first graded recitation puts it on the schedule (§3.3). **Skip to reciting** is there throughout.
+- **Nothing is recorded:** no session, attempt, or review is made, and no audio is uploaded. Without live listening (no microphone, the allowance used up, or a transcriber that can't stream), learning goes on by hand.
 
 ---
 
@@ -344,7 +366,10 @@ Configurable: **on** or **off**.
 
 ### 7.1 Due today
 
-- The home screen shows the next thing due on top of a stack, with one **Start reciting** button, then the rest. It also shows the streak and how much is memorized.
+- The home screen is **today's practice**: one numbered list of reviews, then new verses or cards to learn, behind one **Start today's practice** button. Steps in a row from the same chapter or text share one heading, and each says exactly what it covers ("Cards 1–4", "Romans 8:1–4", or a card's question). It also shows the streak, how much is memorized, and today's average score.
+- **New items:** up to the user's **new a day** (default 1, 0–5, §10) not yet started, oldest added first, then in reading order. A new item recited for the first time today uses one up. Each is learned, then recited. When the day's new items are done, a "Learn one more" offer shows the next one.
+- **A backlog doesn't flood the day.** At most **30** reviews are listed, the ones most likely forgotten (lowest FSRS retrievability) first, still shown in reading order, with "N more tomorrow" for the rest.
+- When everything is done, it says so, with a summary of the day.
 - **Due verses and cards are grouped into runs** of adjacent ones within the same chapter or section. E.g., if Romans 8:1–4 and 8:12 are due → two runs: "Romans 8:1–4" and "Romans 8:12."
 - Each item starts with one click.
 - **No lead-in verses** are added before a due verse.
@@ -375,19 +400,20 @@ Configurable: **on** or **off**.
 
 **Per unit**
 
-- Attempt history with scores
-- Next due date
+- Attempt history with scores, with same-day repeats marked as practice
+- Next due date, in words ("back in 3 weeks")
+- **Gaps between reviews**, as bars, so the growing intervals can be seen, with a slip or a miss marked where it shortened the next one
 - **Trouble words:** words missed or changed in counted notes, repeatedly across attempts (e.g., consistently saying "eternal" for "everlasting").
 
 **Overall**
 
-- **Words memorized**, the headline: the words in every memorized verse or card (FSRS interval > 21 days, "mature"), with how many are memorized, learning, and new.
+- **Words memorized**, the headline: the words in every memorized verse or card (FSRS interval > 21 days, "mature"), with how many are memorized, practicing, and new. ("Practicing" is FSRS's learning state; on screen, learning is §6.6.)
 - Daily streak, with the longest ever and the last seven days. A day counts if the user completes **at least one graded recitation** (any type, including free practice). Clearing the due queue is not required, so a busy day with a single review doesn't break the streak.
 - Reviews due over the coming week.
 - **Milestones**: first recitation, a perfect score, first memorized, 7- and 30-day streaks, 100 and 1,000 words, ten memorized, and a whole chapter or text. Each shows its progress until it's earned.
 - **Memory box**: every chapter and text as a row of squares, one per verse or card, as new, learning, or memorized. What's started comes first.
 - The average score each week for 12 weeks, the verses that have improved most, and words that keep going wrong across the library in the last 90 days.
-- Practice activity calendar and the latest recitations.
+- A 12-week practice calendar.
 
 ---
 
@@ -416,15 +442,17 @@ Configurable: **on** or **off**.
 
 ## 10. Settings
 
-| Setting                     | Scope   | Default               |
-| --------------------------- | ------- | --------------------- |
-| Default translation         | Global  | —                     |
-| Grading mode                | Global  | Word for word         |
-| Passing score               | Global  | 85%                   |
-| Live feedback on/off        | Global  | On                    |
-| Time zone                   | Account | Detected from browser |
-| Auto-end silence (advanced) | Global  | 2 s (range 1–5 s)     |
-| Stall prompt (advanced)     | Global  | 15 s (range 10–60 s)  |
+| Setting                     | Scope   | Default                                    |
+| --------------------------- | ------- | ------------------------------------------ |
+| Default translation         | Global  | —                                          |
+| Grading mode                | Global  | Word for word                              |
+| Passing score               | Global  | 85%                                        |
+| Live feedback on/off        | Global  | On                                         |
+| New a day                   | Global  | 1 (range 0–5)                              |
+| Review pace                 | Global  | Standard (95% recall; "more often" is 97%) |
+| Time zone                   | Account | Detected from browser                      |
+| Auto-end silence (advanced) | Global  | 2 s (range 1–5 s)                          |
+| Stall prompt (advanced)     | Global  | 15 s (range 10–60 s)                       |
 
 ---
 
@@ -438,9 +466,9 @@ Configurable: **on** or **off**.
 | 4   | Custom text structure | Document → section → unit; prompt + recitation text; editable auto-split                                                                  |
 | 5   | Grading               | v2: Word for word is graded on our server, word by word; Meaning is graded by Claude, 0–100 with notes. The passing score sets how strict |
 | 6   | Grading authority     | Automatic, from the score, no user override; FSRS                                                                                         |
-| 7   | Grade bands           | Threshold (default 85%) sets pass or fail; Hard below 90%, Good from 90%, Easy from 98%                                                   |
-| 8   | Learning phase        | None; first recitation sets initial interval                                                                                              |
-| 9   | Practice flow         | Due-today home screen grouped into runs; free practice; every recitation counts; no lead-in                                               |
+| 7   | Grade bands           | Threshold (default 85%) sets pass or fail; v3: Hard below 98%, Good from 98%, Easy never given; 95% recall target, 180-day cap            |
+| 8   | Learning phase        | None in the schedule; first recitation sets initial interval. v2: learning (§6.6) is unscheduled practice before it                       |
+| 9   | Practice flow         | v3: Today is one plan of reviews (30 at most) then new items to learn; runs; only a day's first recitation schedules; no lead-in          |
 | 10  | Passage reviews       | v2: removed. Groups of verses are recited together but each is graded and scheduled alone                                                 |
 | 11  | Self-corrections      | Restarts and fillers never cost points; added words do only if they add meaning                                                           |
 | 12  | Live display          | What was heard, a progress line, and a mic meter; never reveals target                                                                    |
@@ -465,10 +493,11 @@ Configurable: **on** or **off**.
 
 - **Unappealable transcription errors.** With no grade override, any Whisper misrecognition of a correct recitation penalizes the user. Mitigation: Claude is told to treat transcription slips as correct (§5.2), checked by `judge:eval`.
 - **Grading by a language model.** Scores can vary slightly between runs, and Claude can be unavailable. Mitigation: written anchors and worked examples in the prompt, an eval set with expected ranges, and failures that grade nothing and can be retried (§5.6). Claude sees the transcript and the text, never audio (privacy page).
+- **Suggested references.** Claude can suggest a wrong verse number or a passage that doesn't fit. Mitigation: the parser rejects references that don't exist, and the user sees each passage's real text before adding it (§4.4).
 - **Whisper biasing.** If Whisper is given a prompt for accuracy, it must contain only vocabulary (proper nouns, archaic words), **never the target passage**, or it may "hear" correct text the user didn't say.
 - **Live transcription lag.** Streaming keeps live feedback within about a second of speech, but words may revise as the provider settles on them. Live recognition also has no vocabulary biasing, so names and archaic words may show as wrong live and pass on the results screen.
 - **Privacy.** Recitation audio passes through our server to a third-party provider. The app doesn't store it, and the sign-up flow and privacy page say so plainly. The provider may keep its own copy (WhisperAI does), so neither may promise that recordings are never stored.
-- **API cost (ours).** Each recitation is one Claude request; the instructions are cached, and effort is set low (`CLAUDE_EFFORT`). Live streaming is billed by connection time, so a recitation with live feedback costs about twice one without. The browser closes the stream as soon as recording ends. Mitigated by the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off.
+- **API cost (ours).** Each recitation is one Claude request; the instructions are cached, and effort is set low (`CLAUDE_EFFORT`). Live streaming is billed by connection time, so a recitation with live feedback costs about twice one without. The browser closes the stream as soon as recording ends. Mitigated by the one-chapter session cap, per-user daily quotas, rate limiting, and the option to turn live feedback off. Learning also streams, without a quota charge (§6.6), and its memory aids are one Claude request per new verse or card, stored after that.
 - **Open registration.** Anyone can sign up, and without email verification one person can create many accounts, each with its own daily quota. Per-user quotas therefore don't cap total spend. Mitigation: monitor aggregate usage; if abuse appears, add a global daily transcription cap or reintroduce invites or email verification.
 - **Key abuse.** Our Whisper and ESV keys are exposed to anyone who can reach the transcription endpoint. Mitigated by authentication, rate limiting, and quotas.
 - **Browser audio differences.** MediaRecorder output formats differ by browser (notably Safari). The server must accept each format Whisper supports or transcode before sending.

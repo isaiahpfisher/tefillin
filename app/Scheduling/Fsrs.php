@@ -14,6 +14,9 @@ use App\Enums\Grade;
  * - No learning or relearning steps: the first recitation sets the interval
  *   (§3.3), and every interval is at least one day.
  * - No fuzz, so adjacent verses graded alike come due together as a run (§7.1).
+ * - A 95% recall target and a 180-day maximum interval, as word-for-word text
+ *   is costly to forget and every verse should come back at least twice a
+ *   year (§3.2). The reference's 90% and 100 years are kept for its tests.
  */
 final class Fsrs
 {
@@ -22,11 +25,13 @@ final class Fsrs
         1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
     ];
 
-    private const DESIRED_RETENTION = 0.9;
+    public const DESIRED_RETENTION = 0.95;
 
-    private const MAXIMUM_INTERVAL = 36500;
+    public const MAXIMUM_INTERVAL = 180;
 
     private const STABILITY_MIN = 0.001;
+
+    public function __construct(private int $maximumInterval = self::MAXIMUM_INTERVAL) {}
 
     /**
      * The memory state after a review.
@@ -55,12 +60,14 @@ final class Fsrs
 
     /**
      * Days until the next review.
+     *
+     * @param  float  $retention  The chance of recall to aim for when it comes back.
      */
-    public function interval(float $stability): int
+    public function interval(float $stability, float $retention = self::DESIRED_RETENTION): int
     {
-        $interval = (int) round($stability / self::factor() * (self::DESIRED_RETENTION ** (1 / self::decay()) - 1));
+        $interval = (int) round($stability / self::factor() * ($retention ** (1 / self::decay()) - 1));
 
-        return min(max($interval, 1), self::MAXIMUM_INTERVAL);
+        return min(max($interval, 1), $this->maximumInterval);
     }
 
     /**

@@ -6,41 +6,63 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { add, index as library, store as addVerses } from '@/routes/library';
 import { storeStarter } from '@/routes/documents';
+import { show as learn } from '@/routes/learn';
+import { edit as practiceSettings } from '@/routes/practice';
 import { create as recite } from '@/routes/recitations';
 
-type DueItem = {
+type Run = {
     key: string;
     title: string;
     detail: string;
+    /** Where it's from: "Psalm 23 · KJV", or a text and its section. */
+    source: string;
+    /** Exactly what: "Psalm 23:1–4", "Cards 1–4", or one card's question. */
+    label: string;
     kind: 'verse' | 'card';
     count: number;
     query: { units: number[] };
 };
+
+type Step = Run & { learning: boolean };
 
 type Stats = {
     streak: number;
     memorized: number;
     total: number;
     today: number;
+    today_average: number | null;
 };
 
 export default function Dashboard({
     date,
     items,
+    learn: toLearn,
+    more_reviews,
+    more_new,
+    new_per_day,
+    next_new,
     has_library,
     exhausted,
     stats,
     translation_id,
 }: {
     date: string;
-    items: DueItem[];
+    items: Run[];
+    learn: Run[];
+    more_reviews: number;
+    more_new: number;
+    new_per_day: number;
+    next_new: Run | null;
     has_library: boolean;
     exhausted: boolean;
     stats: Stats;
     translation_id: number | null;
 }) {
-    const [first, ...rest] = items;
-    const due = items.reduce((total, item) => total + item.count, 0);
+    // Today's plan, in order: reviews, then new verses or cards to learn (§7.1).
+    const steps: Step[] = [
+        ...items.map((item) => ({ ...item, learning: false })),
+        ...toLearn.map((item) => ({ ...item, learning: true })),
+    ];
 
     return (
         <>
@@ -50,7 +72,7 @@ export default function Dashboard({
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
                         <h1 className="font-display text-4xl">Today</h1>
-                        <p className="mt-1 font-reference text-sm text-muted-foreground">
+                        <p className="mt-1 text-sm text-muted-foreground">
                             {date}
                         </p>
                     </div>
@@ -60,36 +82,29 @@ export default function Dashboard({
                 {exhausted && items.length > 0 && (
                     <p role="status" className="text-destructive-foreground">
                         You’ve used today’s transcription allowance. Recitation
-                        can start again after it resets at 4:00 AM.
+                        can start again after it resets at 4:00 AM. You can
+                        still learn new verses by reading them aloud.
                     </p>
                 )}
 
-                {first ? (
-                    <>
-                        <UpNext
-                            item={first}
-                            due={due}
-                            behind={rest.length}
-                            exhausted={exhausted}
-                        />
-
-                        {rest.length > 0 && (
-                            <section>
-                                <h2 className="mb-2 font-semibold">Then</h2>
-                                <ul className="divide-y rounded-lg border bg-card">
-                                    {rest.map((item) => (
-                                        <DueRow
-                                            key={item.key}
-                                            item={item}
-                                            exhausted={exhausted}
-                                        />
-                                    ))}
-                                </ul>
-                            </section>
+                {steps.length > 0 ? (
+                    <TodaysPractice
+                        steps={steps}
+                        reviews={items.reduce(
+                            (sum, item) => sum + item.count,
+                            0,
                         )}
-                    </>
+                        fresh={toLearn.reduce(
+                            (sum, item) => sum + item.count,
+                            0,
+                        )}
+                        moreReviews={more_reviews}
+                        moreNew={more_new}
+                        newPerDay={new_per_day}
+                        exhausted={exhausted}
+                    />
                 ) : has_library ? (
-                    <CaughtUp today={stats.today} />
+                    <DoneForToday stats={stats} nextNew={next_new} />
                 ) : (
                     <FirstSteps translationId={translation_id} />
                 )}
@@ -109,7 +124,7 @@ function StatRow({ stats }: { stats: Stats }) {
                         className={cn(
                             'size-5',
                             stats.streak > 0
-                                ? 'text-word-wrong'
+                                ? 'text-grade-hard'
                                 : 'text-muted-foreground',
                         )}
                     />
@@ -123,9 +138,12 @@ function StatRow({ stats }: { stats: Stats }) {
                 <dt className="text-muted-foreground">Memorized</dt>
                 <dd className="font-display text-2xl">
                     {stats.memorized}
-                    <span className="text-base text-muted-foreground">
+                    <span className="font-sans text-sm text-muted-foreground">
                         {' '}
-                        / {stats.total}
+                        of {stats.total}{' '}
+                        {stats.total === 1
+                            ? 'verse or card'
+                            : 'verses and cards'}
                     </span>
                 </dd>
             </div>
@@ -133,112 +151,212 @@ function StatRow({ stats }: { stats: Stats }) {
     );
 }
 
-// The next thing to recite, on top of a little stack of everything else due.
-function UpNext({
-    item,
-    due,
-    behind,
+/** Runs of steps from the same source, in order, numbered across the day. */
+function bySource(steps: Step[]) {
+    const groups: { source: string; start: number; steps: Step[] }[] = [];
+
+    steps.forEach((step, index) => {
+        const last = groups.at(-1);
+
+        if (last && last.source === step.source) {
+            last.steps.push(step);
+        } else {
+            groups.push({ source: step.source, start: index, steps: [step] });
+        }
+    });
+
+    return groups;
+}
+
+function stepHref(step: Run & { learning: boolean }) {
+    return step.learning
+        ? learn({ query: step.query })
+        : recite({ query: { ...step.query, start: 1 } });
+}
+
+// The whole day as one plan behind one button: reviews, then learning.
+// Each results screen leads straight on to the next step (§7.1).
+function TodaysPractice({
+    steps,
+    reviews,
+    fresh,
+    moreReviews,
+    moreNew,
+    newPerDay,
     exhausted,
 }: {
-    item: DueItem;
-    due: number;
-    behind: number;
+    steps: Step[];
+    reviews: number;
+    fresh: number;
+    moreReviews: number;
+    moreNew: number;
+    newPerDay: number;
     exhausted: boolean;
 }) {
-    const href = recite({ query: { ...item.query, start: 1 } });
+    // Reviews can't start once the allowance is used, but learning can.
+    const first = steps.find((step) => !exhausted || step.learning);
+    const summary = [
+        reviews > 0 && `${reviews} to review`,
+        fresh > 0 && `${fresh} new`,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     return (
-        <section aria-labelledby="up-next" className="relative pt-3 pb-2">
-            {/* The rest of today's stack, peeking out behind. */}
-            {behind > 0 && (
-                <div
-                    aria-hidden="true"
-                    className="absolute inset-x-3 top-0 bottom-4 rotate-2 rounded-lg border bg-card shadow-md"
-                />
-            )}
-            {behind > 1 && (
-                <div
-                    aria-hidden="true"
-                    className="absolute inset-x-6 -top-2 bottom-6 -rotate-1 rounded-lg border bg-card shadow-sm"
-                />
-            )}
+        <section aria-labelledby="todays-practice" className="space-y-4">
+            <div className="relative pt-3 pb-2">
+                {/* The rest of today's stack, peeking out behind. */}
+                {steps.length > 1 && (
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-x-3 top-0 bottom-4 rotate-1 rounded-lg border bg-card shadow-md"
+                    />
+                )}
 
-            <article className="relative rounded-lg border bg-card px-5 pt-5 pb-6 shadow-lg sm:px-8">
-                <div className="flex items-baseline justify-between gap-3 border-b-2 border-word-wrong pb-2 font-reference text-sm">
-                    <span id="up-next">Up next</span>
-                    <span className="text-muted-foreground">
-                        {due} due today
-                    </span>
-                </div>
-                <h2 className="mt-6 font-display text-3xl text-pretty sm:text-4xl">
-                    {item.title}
-                </h2>
-                <p className="mt-1 text-muted-foreground">{item.detail}</p>
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                    {exhausted ? (
-                        <Button size="lg" disabled>
-                            <Mic />
-                            Start reciting
-                        </Button>
-                    ) : (
-                        <Button size="lg" asChild>
-                            <Link href={href}>
+                <article className="relative rounded-lg border bg-card px-5 pt-5 pb-6 shadow-lg sm:px-8">
+                    <div className="flex items-baseline justify-between gap-3 border-b-2 border-word-wrong pb-2">
+                        <h2 id="todays-practice" className="font-semibold">
+                            Today’s practice
+                        </h2>
+                        <span className="text-sm text-muted-foreground">
+                            {summary}
+                        </span>
+                    </div>
+
+                    {/* Steps in a row from the same chapter or text share a heading. */}
+                    <div className="mt-2 divide-y divide-rule">
+                        {bySource(steps).map(
+                            ({ source, start, steps: group }) => (
+                                <div
+                                    key={`${start}-${source}`}
+                                    className="py-3"
+                                >
+                                    <p className="pl-9 text-sm text-muted-foreground">
+                                        {source}
+                                    </p>
+                                    <ol start={start + 1}>
+                                        {group.map((step, offset) => (
+                                            <li
+                                                key={`${step.learning ? 'learn' : 'review'}-${step.key}`}
+                                                className="flex items-center gap-4 pt-2"
+                                            >
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="w-5 shrink-0 text-center font-pencil text-xl text-word-wrong"
+                                                >
+                                                    {start + offset + 1}
+                                                </span>
+                                                <div className="min-w-0 flex-1">
+                                                    <Link
+                                                        href={stepHref(step)}
+                                                        className="font-semibold text-pretty underline-offset-4 hover:underline"
+                                                        aria-label={`${step.learning ? 'Learn' : 'Review'} ${step.label}, ${step.source}`}
+                                                    >
+                                                        {step.label}
+                                                    </Link>
+                                                    <p className="text-sm text-muted-foreground">
+                                                        {step.learning
+                                                            ? 'Learn it, then recite it'
+                                                            : step.count === 1
+                                                              ? 'Review'
+                                                              : `Review all ${step.count} together`}
+                                                    </p>
+                                                </div>
+                                                {step.learning && (
+                                                    <span className="rounded-sm border border-dashed px-1.5 py-0.5 text-xs whitespace-nowrap text-muted-foreground">
+                                                        New
+                                                    </span>
+                                                )}
+                                            </li>
+                                        ))}
+                                    </ol>
+                                </div>
+                            ),
+                        )}
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+                        {first ? (
+                            <Button size="lg" asChild>
+                                <Link href={stepHref(first)}>
+                                    {first.learning ? <BookOpen /> : <Mic />}
+                                    Start today’s practice
+                                </Link>
+                            </Button>
+                        ) : (
+                            <Button size="lg" disabled>
                                 <Mic />
-                                Start reciting
-                            </Link>
-                        </Button>
+                                Start today’s practice
+                            </Button>
+                        )}
+                        <span className="text-sm text-muted-foreground">
+                            Out loud, one after another. You’ll see your marks
+                            after each.
+                        </span>
+                    </div>
+
+                    {moreReviews > 0 && (
+                        <p className="mt-4 text-sm text-muted-foreground">
+                            {moreReviews} more{' '}
+                            {moreReviews === 1
+                                ? 'review waits'
+                                : 'reviews wait'}{' '}
+                            for tomorrow: the ones you’re likeliest to still
+                            remember.
+                        </p>
                     )}
-                    <span className="text-sm text-muted-foreground">
-                        From memory, out loud. You’ll see your marks after.
-                    </span>
-                </div>
-            </article>
+                </article>
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+                {newPerDay === 0
+                    ? 'No new verses are suggested each day.'
+                    : `${newPerDay} new ${newPerDay === 1 ? 'verse or card' : 'verses or cards'} a day`}
+                {moreNew > 0 && ` · ${moreNew} more waiting in your library`}.{' '}
+                <Link
+                    href={practiceSettings()}
+                    className="underline underline-offset-4"
+                >
+                    Change in settings
+                </Link>
+            </p>
         </section>
     );
 }
 
-function DueRow({ item, exhausted }: { item: DueItem; exhausted: boolean }) {
-    return (
-        <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-            <div className="min-w-0">
-                <p className="font-semibold">{item.title}</p>
-                <p className="text-sm text-muted-foreground">{item.detail}</p>
-            </div>
-            {exhausted ? (
-                <Button variant="outline" disabled>
-                    Recite
-                </Button>
-            ) : (
-                <Button variant="outline" asChild>
-                    <Link
-                        aria-label={`Recite ${item.title}`}
-                        href={recite({ query: { ...item.query, start: 1 } })}
-                    >
-                        Recite
-                    </Link>
-                </Button>
-            )}
-        </li>
-    );
-}
-
-function CaughtUp({ today }: { today: number }) {
+function DoneForToday({
+    stats,
+    nextNew,
+}: {
+    stats: Stats;
+    nextNew: Run | null;
+}) {
     return (
         <section className="rounded-lg border bg-card p-8 text-center">
-            <p className="font-display text-3xl">You’re all caught up.</p>
-            <p className="mx-auto mt-2 max-w-md text-muted-foreground">
-                {today > 0
-                    ? `You recited ${today} ${today === 1 ? 'verse or card' : 'verses and cards'} today. Come back tomorrow, or keep practicing anything in your library.`
-                    : 'Nothing is due today. Anything you practice from your library still counts.'}
+            <p className="font-display text-3xl text-pretty">
+                {stats.today > 0 ? 'Done for today.' : 'Nothing is due today.'}
+            </p>
+            <p className="mt-2 text-muted-foreground">
+                {stats.today > 0
+                    ? `You recited ${stats.today} ${stats.today === 1 ? 'time' : 'times'} today${stats.today_average === null ? '' : `, averaging ${stats.today_average}%`}. Everything due is done.`
+                    : 'Anything you practice from your library still counts.'}
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-3">
-                <Button asChild>
+                {nextNew && (
+                    <Button asChild>
+                        <Link href={learn({ query: nextNew.query })}>
+                            <BookOpen />
+                            Learn one more: {nextNew.title}
+                        </Link>
+                    </Button>
+                )}
+                <Button asChild variant={nextNew ? 'outline' : 'default'}>
                     <Link href={library()}>
                         <BookOpen />
                         Practice from your library
                     </Link>
                 </Button>
-                <Button asChild variant="outline">
+                <Button asChild variant={nextNew ? 'ghost' : 'outline'}>
                     <Link href={add()}>
                         <Plus />
                         Add something new
@@ -363,7 +481,7 @@ function StarterButton({
             className="group flex w-full items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-accent disabled:opacity-60"
         >
             <span className="min-w-0">
-                <span className="block font-reference">{title}</span>
+                <span className="block font-semibold">{title}</span>
                 <span className="block text-sm text-muted-foreground">
                     {detail}
                 </span>

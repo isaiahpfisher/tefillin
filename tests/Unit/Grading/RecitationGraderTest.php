@@ -27,12 +27,12 @@ function grade(string $target, string $transcript, Strictness $strictness = Stri
 
 const JOHN = 'For God so loved the world';
 
-test('a perfect recitation is Easy', function () {
+test('a perfect recitation is Good, never Easy', function () {
     $result = grade('For God so loved the world, that he gave his only begotten Son', 'for god so loved the world that he gave his only begotten sun');
 
     expect($result->errors)->toBe(0)
         ->and($result->accuracy)->toBe(100.0)
-        ->and($result->grade)->toBe(Grade::Easy);
+        ->and($result->grade)->toBe(Grade::Good);
 });
 
 test('saying nothing scores zero and marks every word missing', function () {
@@ -146,17 +146,17 @@ test('reference words are not forgiven without a book to match, or mid-recitatio
 });
 
 // §5.6–5.7, with the spec's example at T = 95.
-test('a pass is Good from 90%, and Hard only below that', function (int $correct, int $total, int $threshold, Grade $grade) {
+test('a pass is Good from 98%, and Hard with any slip below that', function (int $correct, int $total, int $threshold, Grade $grade) {
     expect(Grade::for($correct, $total, $threshold))->toBe($grade);
 })->with([
     'below threshold' => [94, 100, 95, Grade::Again],
-    'at a threshold over 90' => [95, 100, 95, Grade::Good],
-    'one mistake in a verse' => [29, 30, 95, Grade::Good],
-    'perfect' => [100, 100, 95, Grade::Easy],
+    'at a threshold over 90' => [95, 100, 95, Grade::Hard],
+    'one mistake in a verse' => [29, 30, 95, Grade::Hard],
+    'perfect' => [100, 100, 95, Grade::Good],
     'at a lower threshold' => [80, 100, 80, Grade::Hard],
-    'just under 90' => [899, 1000, 80, Grade::Hard],
-    'exactly 90' => [9, 10, 80, Grade::Good],
-    'exactly the threshold, at 90' => [90, 100, 90, Grade::Good],
+    'just under 98' => [979, 1000, 80, Grade::Hard],
+    'exactly 98' => [49, 50, 80, Grade::Good],
+    'exactly the threshold, at 90' => [90, 100, 90, Grade::Hard],
     'just under a threshold of 90' => [899, 1000, 90, Grade::Again],
     'a threshold of 100' => [99, 100, 100, Grade::Again],
 ]);
@@ -189,8 +189,8 @@ function passage(string $said, Strictness $strictness = Strictness::Verbatim, ar
 test('a clean passage run grades every unit and the passage', function () {
     $result = passage(FIRST.' '.SECOND.' '.THIRD);
 
-    expect($result->passage->grade)->toBe(Grade::Easy)
-        ->and(array_map(fn ($u) => $u->grade, $result->units))->toBe([Grade::Easy, Grade::Easy, Grade::Easy])
+    expect($result->passage->grade)->toBe(Grade::Good)
+        ->and(array_map(fn ($u) => $u->grade, $result->units))->toBe([Grade::Good, Grade::Good, Grade::Good])
         ->and($result->skippedUnits)->toBe([])
         ->and($result->outOfOrderUnits)->toBe([]);
 });
@@ -208,7 +208,7 @@ test('a skipped unit counts all its words as missed, even function words in Stan
     expect($result->skippedUnits)->toBe([0])
         ->and($result->units[0]->errors)->toBe(9)
         ->and($result->units[0]->grade)->toBe(Grade::Again)
-        ->and($result->units[1]->grade)->toBe(Grade::Easy)
+        ->and($result->units[1]->grade)->toBe(Grade::Good)
         ->and($result->passage->errors)->toBe(9);
 });
 
@@ -217,7 +217,7 @@ test('a unit out of order counts against the passage only', function () {
 
     expect($result->outOfOrderUnits)->toBe([1])
         ->and($result->skippedUnits)->toBe([])
-        ->and(array_map(fn ($u) => $u->grade, $result->units))->toBe([Grade::Easy, Grade::Easy, Grade::Easy])
+        ->and(array_map(fn ($u) => $u->grade, $result->units))->toBe([Grade::Good, Grade::Good, Grade::Good])
         ->and($result->passage->errors)->toBe(9)
         ->and($result->passage->grade)->toBe(Grade::Again);
 });

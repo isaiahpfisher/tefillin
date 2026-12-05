@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GradingMode;
+use App\Enums\ReviewPace;
 use App\Enums\TextSource;
 use App\Support\PracticeDay;
 use Database\Factories\UserFactory;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Laravel\Sanctum\HasApiTokens;
 
 /**
  * @property int $id
@@ -25,27 +27,40 @@ use Illuminate\Support\Carbon;
  * @property bool $live_feedback
  * @property int $auto_end_seconds
  * @property int $stall_seconds
+ * @property int $new_per_day New verses or cards Today suggests learning each day, 0–5 (§7.1).
+ * @property ReviewPace $review_pace How often reviews come back (§3.2).
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'timezone', 'threshold', 'grading_mode', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'password'])]
+#[Fillable(['name', 'email', 'timezone', 'threshold', 'grading_mode', 'default_translation_id', 'live_feedback', 'auto_end_seconds', 'stall_seconds', 'new_per_day', 'review_pace', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
     /**
-     * Until they choose, recitations are graded word for word.
+     * Until they choose, recitations are graded word for word, Today suggests
+     * one new verse or card a day, and reviews come back at the standard pace.
      *
      * @var array<string, mixed>
      */
     protected $attributes = [
         'grading_mode' => 'verbatim',
+        'new_per_day' => 1,
+        'review_pace' => 'standard',
     ];
+
+    /**
+     * Tokens, such as the Raycast extension's, go with the account.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(fn (User $user) => $user->tokens()->delete());
+    }
 
     /**
      * The user's current practice day (rolls over at 4:00 AM local time).
@@ -98,6 +113,8 @@ class User extends Authenticatable
             'live_feedback' => 'boolean',
             'auto_end_seconds' => 'integer',
             'stall_seconds' => 'integer',
+            'new_per_day' => 'integer',
+            'review_pace' => ReviewPace::class,
         ];
     }
 }

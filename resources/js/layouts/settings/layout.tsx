@@ -8,6 +8,7 @@ import { cn, toUrl } from '@/lib/utils';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editPractice } from '@/routes/practice';
 import { edit } from '@/routes/profile';
+import { edit as editRaycast } from '@/routes/raycast';
 import { edit as editSecurity } from '@/routes/security';
 import type { NavItem } from '@/types';
 
@@ -25,6 +26,11 @@ const settingsNavItems: NavItem[] = [
     {
         title: 'Security',
         href: editSecurity(),
+        icon: null,
+    },
+    {
+        title: 'Raycast',
+        href: editRaycast(),
         icon: null,
     },
     {

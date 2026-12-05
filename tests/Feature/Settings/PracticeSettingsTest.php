@@ -2,6 +2,7 @@
 
 use App\Bible\Book;
 use App\Enums\GradingMode;
+use App\Enums\ReviewPace;
 use App\Models\Document;
 use App\Models\Section;
 use App\Models\TranscriptionUsage;
@@ -29,6 +30,8 @@ function practiceForm(array $overrides = []): array
         'live_feedback' => '1',
         'auto_end_seconds' => 3,
         'stall_seconds' => 30,
+        'new_per_day' => 3,
+        'review_pace' => 'often',
         ...$overrides,
     ];
 }
@@ -49,7 +52,9 @@ test('the page shows the spec defaults, with ESV until a translation is chosen',
         ->where('settings.threshold', 85)
         ->where('settings.live_feedback', true)
         ->where('settings.auto_end_seconds', 2)
-        ->where('settings.stall_seconds', 15));
+        ->where('settings.stall_seconds', 15)
+        ->where('settings.new_per_day', 1)
+        ->where('settings.review_pace', 'standard'));
 });
 
 test('a new account gets the same defaults from the database', function () {
@@ -68,6 +73,8 @@ test('a new account gets the same defaults from the database', function () {
         ->and($user->live_feedback)->toBeTrue()
         ->and($user->auto_end_seconds)->toBe(2)
         ->and($user->stall_seconds)->toBe(15)
+        ->and($user->new_per_day)->toBe(1)
+        ->and($user->review_pace)->toBe(ReviewPace::Standard)
         ->and($user->default_translation_id)->toBeNull();
 });
 
@@ -83,7 +90,9 @@ test('settings can be saved', function () {
         ->and($user->threshold)->toBe(90)
         ->and($user->live_feedback)->toBeTrue()
         ->and($user->auto_end_seconds)->toBe(3)
-        ->and($user->stall_seconds)->toBe(30);
+        ->and($user->stall_seconds)->toBe(30)
+        ->and($user->new_per_day)->toBe(3)
+        ->and($user->review_pace)->toBe(ReviewPace::Often);
 });
 
 test('an unticked live feedback box turns it off', function () {
@@ -107,6 +116,9 @@ test('values outside their range are rejected', function (string $field, mixed $
     'threshold missing' => ['threshold', null],
     'unknown translation' => ['default_translation_id', 999],
     'unknown grading mode' => ['grading_mode', 'standard'],
+    'too many new a day' => ['new_per_day', 6],
+    'negative new a day' => ['new_per_day', -1],
+    'unknown review pace' => ['review_pace', 'rarely'],
 ]);
 
 test('the range limits themselves are accepted', function () {

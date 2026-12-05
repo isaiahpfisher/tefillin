@@ -45,7 +45,7 @@ test('the dashboard shows a summary of the user\'s progress', function () {
 
     $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
         ->component('dashboard')
-        ->where('stats', ['streak' => 2, 'memorized' => 1, 'total' => 3, 'today' => 2])
+        ->where('stats', ['streak' => 2, 'memorized' => 1, 'total' => 3, 'today' => 2, 'today_average' => 100])
         ->where('translation_id', $kjv->id));
 });
 
@@ -53,7 +53,7 @@ test('a new user\'s dashboard starts from nothing, with KJV to add from', functi
     $kjv = Translation::factory()->create(['code' => 'KJV']);
 
     $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
-        ->where('stats', ['streak' => 0, 'memorized' => 0, 'total' => 0, 'today' => 0])
+        ->where('stats', ['streak' => 0, 'memorized' => 0, 'total' => 0, 'today' => 0, 'today_average' => null])
         ->where('translation_id', $kjv->id)
         ->where('has_library', false)
         ->where('items', []));

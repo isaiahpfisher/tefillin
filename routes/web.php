@@ -14,6 +14,7 @@ Route::middleware('auth')->group(function () {
     Route::get('progress/units/{unit}', [ProgressController::class, 'unit'])->name('history.unit');
 });
 
+require __DIR__.'/learn.php';
 require __DIR__.'/library.php';
 require __DIR__.'/recitation.php';
 require __DIR__.'/settings.php';

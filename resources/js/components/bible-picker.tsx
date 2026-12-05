@@ -35,17 +35,13 @@ const OLD_TESTAMENT_BOOKS = 39;
 
 // Pick a book, then tick chapters or verses, from several books at once.
 export function BiblePicker({
-    translations,
-    default_translation_id,
+    translationId,
     books,
 }: {
-    translations: Translation[];
-    default_translation_id: number | null;
+    /** The page's translation, chosen once for the whole page. */
+    translationId: number | null;
     books: Book[];
 }) {
-    const [translationId, setTranslationId] = useState(
-        String(default_translation_id),
-    );
     const [bookNumber, setBookNumber] = useState<number | null>(null);
     const [verseChapter, setVerseChapter] = useState<number | null>(null);
     const [selection, setSelection] = useState<Selection>({});
@@ -129,34 +125,7 @@ export function BiblePicker({
     return (
         <>
             <div className="space-y-6">
-                <div className="grid gap-3 rounded-lg border bg-card p-4 sm:flex">
-                    {translations.length > 1 && (
-                        <div className="grid gap-2">
-                            <Label htmlFor="translation">Translation</Label>
-                            <Select
-                                value={translationId}
-                                onValueChange={setTranslationId}
-                            >
-                                <SelectTrigger
-                                    id="translation"
-                                    className="w-full sm:w-28"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {translations.map((translation) => (
-                                        <SelectItem
-                                            key={translation.id}
-                                            value={String(translation.id)}
-                                        >
-                                            {translation.code}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    )}
-
+                <div className="grid gap-3 sm:flex">
                     <div className="grid flex-1 gap-2">
                         <Label htmlFor="book">Book</Label>
                         <Select

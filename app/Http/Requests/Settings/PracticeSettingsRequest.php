@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Enums\GradingMode;
+use App\Enums\ReviewPace;
 use App\Models\Translation;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -32,6 +33,8 @@ class PracticeSettingsRequest extends FormRequest
             'live_feedback' => ['required', 'boolean'],
             'auto_end_seconds' => ['required', 'integer', 'between:1,5'],
             'stall_seconds' => ['required', 'integer', 'between:10,60'],
+            'new_per_day' => ['required', 'integer', 'between:0,5'],
+            'review_pace' => ['required', Rule::enum(ReviewPace::class)],
         ];
     }
 
@@ -45,6 +48,7 @@ class PracticeSettingsRequest extends FormRequest
         return [
             'auto_end_seconds.between' => 'Choose between 1 and 5 seconds.',
             'stall_seconds.between' => 'Choose between 10 and 60 seconds.',
+            'new_per_day.between' => 'Choose between 0 and 5 a day.',
         ];
     }
 }

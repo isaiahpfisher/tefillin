@@ -57,13 +57,13 @@ final class ReferenceParser
 
         if (preg_match('/^(?<book>.*?[a-z].*?)\s*(?<numbers>\d[\d\s:,\-]*)?$/iu', $normalized, $m)) {
             $book = Book::find($m['book'])
-                ?? throw new InvalidReference($segment, "Unknown book “{$m['book']}”.");
+                ?? throw new InvalidReference($segment, "Unknown book “{$m['book']}”.", noBook: true);
             $numbers = $m['numbers'] ?? '';
         } elseif ($previous !== null && preg_match('/^\d[\d\s:,\-]*$/', $normalized)) {
             $book = $previous;
             $numbers = $normalized;
         } else {
-            throw new InvalidReference($segment, 'Start with a book name, like “Romans 8:28”.');
+            throw new InvalidReference($segment, 'Start with a book name, like “Romans 8:28”.', noBook: true);
         }
 
         return new Reference($segment, $book, self::list($segment, $book, (string) preg_replace('/\s+/', '', $numbers)));

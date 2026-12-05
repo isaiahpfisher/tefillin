@@ -1,8 +1,8 @@
 import { Head, Link } from '@inertiajs/react';
-import { BookOpen, ChevronRight, Plus } from 'lucide-react';
-import { DividerCard } from '@/components/divider-card';
+import { BookOpen, Plus } from 'lucide-react';
 import Heading from '@/components/heading';
-import { DueBadge, MemoryBar, progressText } from '@/components/memory-bar';
+import { LibraryRow } from '@/components/library-row';
+import type { LibraryItem } from '@/components/library-row';
 import type { Progress } from '@/components/memory-bar';
 import { Button } from '@/components/ui/button';
 import { show as showDocument } from '@/routes/documents';
@@ -18,6 +18,73 @@ type Translation = {
 
 type Text = Progress & { id: number; title: string; sections: number };
 
+const plural = (count: number, noun: string) =>
+    `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+// Chapters and texts alike, the Bible first in its own order, then texts by
+// title.
+function libraryItems(bible: Translation[], texts: Text[]): LibraryItem[] {
+    const chapters = bible.flatMap((translation) =>
+        translation.books.flatMap((book) =>
+            book.chapters.map((chapter) => ({
+                ...chapter,
+                key: `${translation.code}-${book.number}-${chapter.chapter}`,
+                href: chapterRoute({
+                    translation: translation.code,
+                    bookNumber: book.number,
+                    chapter: chapter.chapter,
+                }).url,
+                title: chapter.label,
+                code: translation.code,
+                translation: translation.name,
+                size:
+                    chapter.items === chapter.total
+                        ? `All ${chapter.total} verses`
+                        : plural(chapter.items, 'verse'),
+            })),
+        ),
+    );
+
+    const documents = texts.map((text) => ({
+        ...text,
+        key: `text-${text.id}`,
+        href: showDocument(text.id).url,
+        size:
+            text.items === 0
+                ? 'No cards yet'
+                : plural(text.items, 'card') +
+                  (text.sections > 1 ? ` in ${text.sections} sections` : ''),
+    }));
+
+    return [...chapters, ...documents];
+}
+
+// What a chapter or text needs: reviewing or starting, more practice, or
+// nothing for now. Something not started yet needs you too, so it sits with
+// what's due, after it.
+function groupsOf(items: LibraryItem[]) {
+    const needsYou = items
+        .filter((item) => item.due > 0 || item.new > 0 || item.items === 0)
+        .sort(
+            (a, b) =>
+                b.due - a.due ||
+                Number(a.new === a.items) - Number(b.new === b.items),
+        );
+    const rest = items.filter((item) => !needsYou.includes(item));
+
+    return [
+        { title: 'Needs you', items: needsYou },
+        {
+            title: 'Practicing',
+            items: rest.filter((item) => item.learning > 0),
+        },
+        {
+            title: 'Memorized',
+            items: rest.filter((item) => item.learning === 0),
+        },
+    ].filter((group) => group.items.length > 0);
+}
+
 export default function Library({
     bible,
     texts,
@@ -25,7 +92,7 @@ export default function Library({
     bible: Translation[];
     texts: Text[];
 }) {
-    const empty = bible.length === 0 && texts.length === 0;
+    const groups = groupsOf(libraryItems(bible, texts));
 
     return (
         <>
@@ -35,7 +102,7 @@ export default function Library({
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <Heading
                         title="Library"
-                        description="Everything you’re learning. Open a chapter or text to recite it, all at once or a piece at a time."
+                        description="Everything you’re memorizing, with what needs you first."
                     />
                     <Button asChild>
                         <Link href={add()}>
@@ -45,7 +112,7 @@ export default function Library({
                     </Button>
                 </div>
 
-                {empty && (
+                {groups.length === 0 && (
                     <div className="rounded-lg border border-dashed p-8 text-center">
                         <BookOpen className="mx-auto size-8 text-muted-foreground" />
                         <p className="mt-3 font-display text-2xl">
@@ -60,112 +127,19 @@ export default function Library({
                     </div>
                 )}
 
-                {bible.map((translation) => (
-                    <section key={translation.code} className="pt-7">
-                        <h2 className="sr-only">
-                            The Bible, {translation.name}
-                        </h2>
-                        <DividerCard
-                            tab={translation.code}
-                            className="space-y-6 p-5"
-                        >
-                            {translation.books.map((book) => (
-                                <div key={book.number}>
-                                    <h3 className="font-semibold">
-                                        {book.label}
-                                    </h3>
-                                    <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-                                        {book.chapters.map((chapter) => (
-                                            <li key={chapter.chapter}>
-                                                <ChapterTile
-                                                    chapter={chapter}
-                                                    href={
-                                                        chapterRoute({
-                                                            translation:
-                                                                translation.code,
-                                                            bookNumber:
-                                                                book.number,
-                                                            chapter:
-                                                                chapter.chapter,
-                                                        }).url
-                                                    }
-                                                />
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
+                {groups.map((group) => (
+                    <section key={group.title} className="space-y-2">
+                        <h2 className="font-semibold">{group.title}</h2>
+                        <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+                            {group.items.map((item) => (
+                                <li key={item.key}>
+                                    <LibraryRow item={item} />
+                                </li>
                             ))}
-                        </DividerCard>
+                        </ul>
                     </section>
                 ))}
-
-                {texts.length > 0 && (
-                    <section className="pt-7">
-                        <h2 className="sr-only">Texts</h2>
-                        <DividerCard tab="Texts" className="p-2">
-                            <ul className="divide-y">
-                                {texts.map((text) => (
-                                    <li key={text.id}>
-                                        <Link
-                                            href={showDocument(text.id)}
-                                            className="group flex items-center gap-4 rounded-md px-3 py-3 hover:bg-accent"
-                                        >
-                                            <div className="min-w-0 flex-1 space-y-1.5">
-                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                                    <span className="font-semibold">
-                                                        {text.title}
-                                                    </span>
-                                                    <DueBadge due={text.due} />
-                                                </div>
-                                                <MemoryBar progress={text} />
-                                                <p className="text-sm text-muted-foreground">
-                                                    {text.items}{' '}
-                                                    {text.items === 1
-                                                        ? 'card'
-                                                        : 'cards'}
-                                                    {text.sections > 1 &&
-                                                        ` in ${text.sections} sections`}
-                                                    {progressText(text) &&
-                                                        ` · ${progressText(text)}`}
-                                                </p>
-                                            </div>
-                                            <ChevronRight className="size-5 shrink-0 text-muted-foreground group-hover:text-foreground" />
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </DividerCard>
-                    </section>
-                )}
             </div>
         </>
-    );
-}
-
-function ChapterTile({ chapter, href }: { chapter: Chapter; href: string }) {
-    const whole = chapter.items === chapter.total;
-
-    return (
-        <Link
-            href={href}
-            className="group flex h-full items-center gap-3 rounded-md border bg-background px-3 py-2.5 hover:bg-accent"
-        >
-            <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-reference">{chapter.label}</span>
-                    <DueBadge due={chapter.due} />
-                </div>
-                <MemoryBar progress={chapter} />
-                <p className="text-xs text-muted-foreground">
-                    {whole
-                        ? `All ${chapter.total} verses`
-                        : chapter.items === 1
-                          ? '1 verse'
-                          : `${chapter.items} verses`}
-                    {progressText(chapter) && ` · ${progressText(chapter)}`}
-                </p>
-            </div>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
-        </Link>
     );
 }

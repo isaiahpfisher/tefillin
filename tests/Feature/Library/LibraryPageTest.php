@@ -96,7 +96,13 @@ test('a bad reference comes back as a form error and adds nothing', function (st
     addScripture($references, $this->kjv)->assertSessionHasErrors('references');
 
     expect(Unit::count())->toBe(0);
-})->with(['', 'Hezekiah 1:1', 'John 3:16; Rom 99:1']);
+})->with(['', 'Rom 8:40', 'John 3:16; Rom 99:1']);
+
+test('a reference with no book it knows is searched for instead, and adds nothing', function () {
+    addScripture('Hezekiah 1:1', $this->kjv)->assertRedirect(route('library.add', ['find' => 'Hezekiah 1:1', 'translation' => $this->kjv->id]));
+
+    expect(Unit::count())->toBe(0);
+});
 
 test('a verse the ESV leaves out comes back as a form error', function () {
     addScripture('Matthew 17:21', Translation::factory()->create(['source' => TextSource::Esv]))

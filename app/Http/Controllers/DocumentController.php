@@ -78,7 +78,7 @@ class DocumentController extends Controller
         return to_route('documents.show', $document);
     }
 
-    public function show(Request $request, Document $document, LibraryTree $tree): Response
+    public function show(Request $request, Document $document, LibraryTree $tree): Response|JsonResponse
     {
         $user = $this->user($request);
         $this->assertOwn($user, $document);
@@ -100,7 +100,7 @@ class DocumentController extends Controller
         // Numbered through the whole text, as a catechism's questions are.
         $numbers = $sections->flatMap(fn (Section $section) => $section->units->pluck('id'))->values()->flip();
 
-        return Inertia::render('documents/show', [
+        return $this->page($request, 'documents/show', [
             'id' => $document->id,
             'is_esv' => $document->isEsv(),
             'title' => $document->title,

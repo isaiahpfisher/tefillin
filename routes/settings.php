@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Settings\PracticeController;
 use App\Http\Controllers\Settings\ProfileController;
+use App\Http\Controllers\Settings\RaycastController;
 use App\Http\Controllers\Settings\SecurityController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +24,12 @@ Route::middleware('auth')->group(function () {
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('user-password.update');
+
+    Route::get('settings/raycast', [RaycastController::class, 'edit'])
+        ->middleware(RequirePassword::class)
+        ->name('raycast.edit');
+    Route::post('settings/raycast', [RaycastController::class, 'store'])->middleware('throttle:6,1')->name('raycast.store');
+    Route::delete('settings/raycast', [RaycastController::class, 'destroy'])->name('raycast.destroy');
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
 });

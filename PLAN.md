@@ -169,9 +169,62 @@ Grading by word alignment, strictness levels, and the local meaning model was ha
 
 **Assumptions:** Word for word is the default. Its score is the share of words right, less one per word added, with no extra weight for a word that changes the meaning. Homophones the transcriber can't tell apart (son/sun), restarts, and a reference or question read aloud stay free, since they aren't wording mistakes. A self-correction ("eternal, sorry, everlasting") counts. One passing score applies to both modes.
 
+## Phase 12 — Find verses by description (§4.4)
+
+- [x] 12.1 `InvalidReference::$noBook`: only input with no book it knows is searched; "Romans 99" keeps its error
+- [x] 12.2 `VerseFinder` with `ClaudeVerseFinder`, `FakeVerseFinder` and `NoVerseFinder` (Cohere), bound by `CLAUDE_DRIVER`. Instructions in `resources/prompts/find-verses.md`
+- [x] 12.3 `PassageSearch`: parser-checked references, at most 6, 60 verses each, no overlaps; text from `UnitText::forRange()`; references cached 7 days; 20 uncached searches an hour per user
+- [x] 12.4 The reference box redirects a description to `library.add?find=…`, where results load deferred
+- [x] 12.5 `PassageSuggestions`: one card per passage with its text, ticked unless already in the library, added through `library.add-ranges`
+- [x] 12.6 Privacy page says what's sent to Claude
+
+**Assumptions:** the same model and effort as grading. Searches are cached for everyone by their words, since they're about scripture, not the user. A passage may be up to 60 verses, so a whole chapter like Romans 8 fits but Psalm 119 doesn't.
+
+## Phase 13 — Learning mode (§6.6)
+
+- [x] 13.1 `LearnController`: `GET learn?units[]=` shows the text for one chapter or section, with no session, attempt or review. `POST learn/stream` gives a stream URL without a session, refused once the allowance is used. `BackLink` shared with recitations
+- [x] 13.2 Memory aids: `MemoryAidWriter` with `ClaudeMemoryAidWriter`, `FakeMemoryAidWriter` and `NoMemoryAidWriter` (Cohere), bound by `CLAUDE_DRIVER`. `MemoryAids` reuses stored aids by text hash, writes at most 12 at once, never stores ESV API ones, and carries on without them if Claude fails. Deferred prop, so the page doesn't wait. Instructions in `resources/prompts/memory-aid.md`
+- [x] 13.3 Browser: `fade.ts` (five rounds, nested blanks, first letters as Hide text), `follow-along.ts` (forgiving, three words of look-ahead, never jumps to a repeated word), `learn-listener.ts` (mic, level, `LiveStream`, typed text for the fake)
+- [x] 13.4 Learn page: rounds, ink, next word, memory aid, "Recite it for real". Learn links on each row, "Learn these" when picked, "Learn the N new" at the top
+- [x] 13.5 Tests: `tests/Feature/Learning`, `fade.test.ts`, `follow-along.test.ts`, `e2e/learn.spec.ts`. Playwright forces the fake Claude driver
+
+**Assumptions:** learning records nothing, so it doesn't count toward the streak. Five rounds for every verse or card, however long. A near miss counts while learning, since nothing is graded. (Phase 14 adds new items to Today.)
+
+## Phase 14 — UX overhaul (audit: claude.ai/artifact/Sbez5ngXSwAGXYXWiTmwjZ)
+
+- [x] 14.1 Schedule (§3.2, §5.7): Hard below 98, Good from 98, Easy never automatic; 95% recall (97% "more often"), 180-day cap; only a day's first recitation moves the schedule (`Scheduler::apply`, `attempts.counted`, `interval_before`, `interval_after`); `tefillin:reschedule` replays history under the new rules
+- [x] 14.2 Today (§7.1): `DueToday::plan()` gives reviews (30 at most, most at risk first, in reading order) then new items to learn, up to `users.new_per_day`; one "Start today's practice"; "Done for today" with "Learn one more"; recitations hand on to the next step, learn included
+- [x] 14.3 Settings › Practice: "New a day" (0–5) and review pace (standard / more often)
+- [x] 14.4 Focus screens: `FocusLayout`, `FocusBar`, `StepDots`, `KeyHints` on Recite and Learn; Learn shows full ink before listening; memory aid folded, opens after two revealed words
+- [x] 14.5 Chapter and text pages: one status and one button per row, the rest in ⋯; "Select…" and "First letters"; one primary in the header; one-line sections, only those in progress open, a run not started folded
+- [x] 14.6 Add: one box with a live preview (`library.preview`, `PassagePreview`), one translation toggle for the page, "Add and learn it now" / "Add for later", browse folded away
+- [x] 14.7 Results: score once, schedule line ("Back in 19 days · was 8 days"), next step under the score, cards as tabs, "Learn it again" after a miss
+- [x] 14.8 Progress: trimmed, 12-week calendar, quieter milestones, "practicing"; verse history shows the gaps between reviews
+- [x] 14.9 Library: one list grouped "Needs you" / "Practicing" / "Memorized"
+- [x] 14.10 Words and type: relative due dates everywhere (`whenDue`), due in blue not red, Courier only for references, lighter dark-mode cards
+
+**Assumptions:** existing data needs `php artisan migrate`, then optionally `php artisan tefillin:reschedule` to rebuild schedules under the new rules. "Learn the next new one" learns one at a time, to match the daily pace. Learning still records nothing, so new items count as used only once recited.
+
+## Phase 15 — Raycast extension (`raycast/`)
+
+Browse the library, pick a verse, chapter, section or text, and recite it from Raycast, with live words, the progress line, mic level, hints, and graded results. The server stays authoritative: the extension is a second client of the same recitation API, and the target text still never reaches it during a recitation (§1.4).
+
+- [x] 15.1 Tokens: Sanctum personal access tokens. Settings › Raycast creates one token ("Raycast"), shows it once, and can revoke it
+- [x] 15.2 `/api` routes (`auth:sanctum`, no CSRF): library tree, a chapter, a text, what a recitation will cover, and the recitation endpoints (`store`, `stream`, `live`, `hint`, `answer`, `finish`). `Controller::page()` answers with JSON on `api/*`; the routes use empty subclasses in `Controllers\Api` so Wayfinder's web actions keep one URL each. Tests: `tests/Feature/Api/RaycastApiTest.php`
+- [x] 15.3 Recorder: a Swift command-line program (`raycast/recorder/`, built with `swiftc`, no Xcode) that streams 16 kHz mono PCM and the mic level as JSON lines until told to stop. The extension keeps the audio and uploads it as WAV
+- [x] 15.4 Extension: Library → chapter or text → Recite (one, all, due, or picked). The recite view shows the prompt, the words heard, the progress line and the mic level; results show the score, grade, marks in markdown, and every note. `marks.ts` and `dates.ts` are shared with the web app
+- [x] 15.5 ESV notice on every Raycast view that shows ESV text (§4.3)
+
+**Not yet verified in Raycast itself:** the recorder was built and its permission check run, but the microphone, live words, and a full recitation need trying in Raycast (`cd raycast && npm run dev`).
+
+**Assumptions:** Raycast's Swift bridge (`extensions-swift-tools`) needs full Xcode and only does request–reply, so the recorder is a separate process instead. Audio is uploaded as 16 kHz WAV, so a recording is limited to about 13 minutes by Whisper's 25 MB upload limit. The extension is private (not in the Raycast Store). macOS only.
+
 ## Later
 
 - ESV cache: `ESV_CACHE_STORE` defaults to `file`, which is on disk for the length of a recitation. Use an in-memory store (e.g. Redis) in production to match §4.3.
 - Live abuse: streaming doesn't count toward the quota, so someone could start a session and only stream. Each stream URL needs a request to our server, which is rate-limited, and tokens are single-use, but a token's stream isn't capped by us. Consider a per-session limit on stream URLs, or counting stream time toward the quota.
 - JSON export/import (§9.2), more public-domain imports (WEB, BSB), per-translation versification (e.g. ESV has 3 John 1:15 and Rev 12:18; ESV omits some verses like Matt 17:21), more `judge:eval` cases from real recitations, swapping in real keys.
+- Learning streams aren't charged to the allowance either, and each needs a stream URL from `learn/stream` (rate-limited with recitations). Count learning stream time if it's abused.
+- Fit FSRS weights to each person's own recitations; the defaults come from flashcard data, not spoken word-for-word text.
+- shadcn Tabs (`@radix-ui/react-tabs`) could replace the hand-built `results-tabs.tsx`.
 - Claude credit: the API account had no credit while this was built, so `judge:eval` hasn't been run against the real model yet.

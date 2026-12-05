@@ -47,7 +47,9 @@ const env = {
     MAIL_MAILER: 'array',
     WHISPER_DRIVER: 'fake',
     WHISPER_API_KEY: '',
-    MEANING_DRIVER: 'fake',
+    // Grading for meaning, memory aids, and finding verses all use Claude.
+    CLAUDE_DRIVER: 'fake',
+    CLAUDE_API_KEY: '',
     ESV_ENABLED: 'false',
     // Use the built assets even while the dev server is running.
     TEFILLIN_HOT_FILE: path.resolve('storage/framework/e2e-hot'),

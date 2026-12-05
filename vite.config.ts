@@ -40,6 +40,7 @@ export default defineConfig({
                 '**/.cursor/**',
                 '**/.junie/**',
                 '**/vendor/**',
+                '**/raycast/**',
             ],
         },
     },
@@ -54,6 +55,8 @@ export default defineConfig({
             'resources/js/components/ui/*',
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
+            // The Raycast extension has its own tools: npm run lint there.
+            'raycast/**',
         ],
         options: {
             denyWarnings: true,
@@ -72,6 +75,7 @@ export default defineConfig({
             'composer.json',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
+            'raycast/**',
         ],
         sortTailwindcss: {
             functions: ['clsx', 'cn', 'cva'],

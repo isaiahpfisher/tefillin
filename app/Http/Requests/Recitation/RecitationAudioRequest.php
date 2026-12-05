@@ -35,9 +35,9 @@ class RecitationAudioRequest extends FormRequest
     private function audioRule(): string
     {
         return match (true) {
-            $this->routeIs('recitations.hint') => 'nullable',
-            $this->routeIs('recitations.answer') && $this->boolean('skipped') => 'nullable',
-            $this->routeIs('recitations.finish') => 'required_without:answered',
+            $this->routeIs('recitations.hint', 'api.recitations.hint') => 'nullable',
+            $this->routeIs('recitations.answer', 'api.recitations.answer') && $this->boolean('skipped') => 'nullable',
+            $this->routeIs('recitations.finish', 'api.recitations.finish') => 'required_without:answered',
             default => 'required',
         };
     }

@@ -1,5 +1,5 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, Mic, Square } from 'lucide-react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { ArrowRight, Mic, Square } from 'lucide-react';
 import {
     useEffect,
     useMemo,
@@ -8,7 +8,9 @@ import {
     useSyncExternalStore,
 } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
+import { FocusBar, KeyHints, StepDots } from '@/components/focus-bar';
 import { IndexCard } from '@/components/index-card';
+import { LevelMeter } from '@/components/level-meter';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
@@ -57,8 +59,6 @@ export default function Recite({
     title,
     cards,
     source,
-    count,
-    is_scripture,
     unit_ids,
     back,
     is_esv,
@@ -195,22 +195,33 @@ export default function Recite({
         <>
             <Head title={`Recite ${title}`} />
 
-            <div className="w-full space-y-5 p-4 sm:p-6">
+            <FocusBar
+                back={back}
+                progress={
+                    several && (
+                        <StepDots
+                            current={card}
+                            total={cards.length}
+                            noun="Card"
+                        />
+                    )
+                }
+                detail={
+                    <>
+                        {grading}
+                        <span className="hidden sm:inline">
+                            {' '}
+                            · {state.settings?.threshold ?? threshold}% to pass
+                        </span>
+                    </>
+                }
+            />
+
+            <div className="w-full space-y-5 p-4 sm:p-6 sm:pt-10">
                 <h1 className="sr-only">
                     Recite{' '}
                     {withTranslation(hasCards ? source : title, translation)}
                 </h1>
-                {phase === 'ready' && (
-                    <Link
-                        href={back.url}
-                        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-                    >
-                        <ArrowLeft className="size-4" />
-                        {back.label}
-                    </Link>
-                )}
-
-                {several && <CardProgress card={card} total={cards.length} />}
 
                 <IndexCard
                     reference={
@@ -224,20 +235,10 @@ export default function Recite({
                             </p>
                         )
                     }
-                    footer={
-                        <span>
-                            {hasCards
-                                ? `${count} ${count === 1 ? 'card' : 'cards'}`
-                                : is_scripture
-                                  ? `${count} ${count === 1 ? 'verse' : 'verses'}`
-                                  : `${count} ${count === 1 ? 'part' : 'parts'}`}{' '}
-                            · {grading} ·{' '}
-                            {state.settings?.threshold ?? threshold}% to pass
-                        </span>
-                    }
                 >
+                    {/* The ruled lines only ever hold words that were said. */}
                     <div className="min-h-[8.1rem]">
-                        {state.heard.trim() !== '' ? (
+                        {state.heard.trim() !== '' && (
                             <>
                                 <span>{state.heard}</span>
                                 {listening && (
@@ -248,13 +249,6 @@ export default function Recite({
                                 )}
                                 <span ref={end} className="scroll-mb-40" />
                             </>
-                        ) : (
-                            <span className="text-muted-foreground">
-                                {emptyCardText(
-                                    listening,
-                                    preferences.live_feedback,
-                                )}
-                            </span>
                         )}
                     </div>
                 </IndexCard>
@@ -265,6 +259,13 @@ export default function Recite({
                         paused={state.livePaused}
                     />
                 )}
+
+                {(phase === 'ready' || listening) &&
+                    state.heard.trim() === '' && (
+                        <p className="text-center text-sm text-muted-foreground">
+                            {cardStatus(listening, preferences.live_feedback)}
+                        </p>
+                    )}
 
                 {state.hints.length > 0 && (
                     <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -423,26 +424,45 @@ export default function Recite({
                     )}
                 </div>
 
-                <p className="text-sm text-muted-foreground">
-                    {!online && 'No connection. '}
-                    {exhausted &&
-                        'You’ve used today’s transcription allowance. It resets at 4:00 AM. '}
-                    {online &&
-                        !exhausted &&
-                        phase === 'ready' &&
-                        (several
-                            ? 'Press Start or the space bar, then answer each card from memory, one at a time.'
-                            : 'Press Start or the space bar, then recite from memory.')}
-                    {online &&
-                        !exhausted &&
-                        phase === 'ready' &&
-                        ' Old or modern English, a restart, or a word that sounds the same won’t count against you.'}
-                    {listening &&
-                        `Press the space bar ${isLast ? 'to end' : 'for the next card'}, or H for a hint. Each hinted word takes a little off the score.`}
-                    {listening &&
-                        hasCards &&
-                        ' It’s fine to read the question aloud first.'}
-                </p>
+                {(!online || exhausted) && (
+                    <p
+                        role="status"
+                        className="text-sm text-destructive-foreground"
+                    >
+                        {!online && 'No connection. '}
+                        {exhausted &&
+                            'You’ve used today’s transcription allowance. It resets at 4:00 AM.'}
+                    </p>
+                )}
+
+                {online && !exhausted && phase === 'ready' && (
+                    <div className="space-y-2">
+                        <KeyHints hints={[['Space', 'start']]} />
+                        <p className="text-center text-sm text-muted-foreground">
+                            {several
+                                ? 'Answer each card from memory, one at a time. '
+                                : 'Recite from memory. '}
+                            Old or modern English, a restart, or a word that
+                            sounds the same won’t count against you.
+                        </p>
+                    </div>
+                )}
+
+                {listening && (
+                    <div className="space-y-2">
+                        <KeyHints
+                            hints={[
+                                ['Space', isLast ? 'done' : 'next card'],
+                                ['H', 'next word'],
+                            ]}
+                        />
+                        <p className="text-center text-sm text-muted-foreground">
+                            Each hinted word takes a little off the score.
+                            {hasCards &&
+                                ' It’s fine to read the question aloud first.'}
+                        </p>
+                    </div>
+                )}
 
                 {listening && several && card > 0 && (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
@@ -513,26 +533,6 @@ function LiveProgress({
     );
 }
 
-// How loud the microphone is, so it's clear it can hear.
-function LevelMeter({ level }: { level: number }) {
-    const bars = [0.15, 0.35, 0.55, 0.75, 0.95];
-
-    return (
-        <span aria-hidden="true" className="flex h-4 items-end gap-0.5">
-            {bars.map((at, index) => (
-                <span
-                    key={index}
-                    className={cn(
-                        'w-1 rounded-[1px] motion-safe:transition-[height,background-color] motion-safe:duration-150',
-                        level >= at ? 'bg-primary' : 'bg-border',
-                    )}
-                    style={{ height: `${30 + index * 17.5}%` }}
-                />
-            ))}
-        </span>
-    );
-}
-
 function nextLabel(several: boolean, isLast: boolean) {
     if (!isLast) {
         return 'Next card';
@@ -541,30 +541,8 @@ function nextLabel(several: boolean, isLast: boolean) {
     return several ? 'Finish' : 'End recitation';
 }
 
-function CardProgress({ card, total }: { card: number; total: number }) {
-    return (
-        <div className="space-y-1.5">
-            <p className="font-semibold tabular-nums">
-                Card {card + 1} of {total}
-            </p>
-            <div
-                role="progressbar"
-                aria-label="Cards answered"
-                aria-valuemin={0}
-                aria-valuemax={total}
-                aria-valuenow={card}
-                className="h-1.5 overflow-hidden rounded-sm border bg-muted"
-            >
-                <div
-                    className="h-full bg-primary motion-safe:transition-[width]"
-                    style={{ width: `${(card / total) * 100}%` }}
-                />
-            </div>
-        </div>
-    );
-}
-
-function emptyCardText(listening: boolean, liveFeedback: boolean) {
+// Said under the card, so the ruled lines only ever hold real words.
+function cardStatus(listening: boolean, liveFeedback: boolean) {
     if (!liveFeedback) {
         return listening
             ? 'Recording. You’ll see your marks when you finish.'
@@ -573,7 +551,7 @@ function emptyCardText(listening: boolean, liveFeedback: boolean) {
 
     return listening
         ? 'Listening…'
-        : 'Your words will appear here as you recite.';
+        : 'Your words will appear on the card as you recite.';
 }
 
 function formatTime(seconds: number) {

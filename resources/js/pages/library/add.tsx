@@ -1,18 +1,37 @@
 import { Form, Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, BookOpen, FileText, ScrollText } from 'lucide-react';
-import { useState } from 'react';
+import {
+    ArrowLeft,
+    BookOpen,
+    ChevronDown,
+    FileText,
+    ScrollText,
+} from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import LibraryController from '@/actions/App/Http/Controllers/LibraryController';
 import { BiblePicker } from '@/components/bible-picker';
 import type { Book, Translation } from '@/components/bible-picker';
 import InputError from '@/components/input-error';
-import { TranslationSelect } from '@/components/translation-select';
+import { PassageSuggestions } from '@/components/passage-suggestions';
+import type { FindRequest } from '@/components/passage-suggestions';
+import { EsvNotice } from '@/components/esv-notice';
+import { IndexCard } from '@/components/index-card';
 import { Button } from '@/components/ui/button';
+import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import type { Found } from '@/lib/passages';
 import { cn, errorProps } from '@/lib/utils';
 import { create as createDocument, storeStarter } from '@/routes/documents';
-import { add, index as library } from '@/routes/library';
+import {
+    add,
+    index as library,
+    preview as previewRoute,
+} from '@/routes/library';
 
 type Tab = 'bible' | 'creeds' | 'own';
 
@@ -30,12 +49,7 @@ const tabs: { id: Tab; label: string; icon: typeof BookOpen }[] = [
     { id: 'own', label: 'Your own text', icon: FileText },
 ];
 
-const examples = [
-    'Psalm 23',
-    'John 3:16–18',
-    'Romans 8:28–39',
-    'Philippians 4:4–8',
-];
+const examples = ['Psalm 23', 'John 3:16–18', 'Romans 8:28–39', 'armor of God'];
 
 export default function AddToLibrary({
     tab,
@@ -44,6 +58,8 @@ export default function AddToLibrary({
     default_translation_id,
     books,
     starters,
+    find,
+    found,
 }: {
     tab: Tab;
     references: string;
@@ -51,7 +67,12 @@ export default function AddToLibrary({
     default_translation_id: number | null;
     books: Book[];
     starters: Starter[];
+    find: FindRequest | null;
+    found?: Found | null;
 }) {
+    const [translationId, setTranslationId] = useState(default_translation_id);
+    const [browsing, setBrowsing] = useState(false);
+
     return (
         <>
             <Head title="Add to your library" />
@@ -97,26 +118,47 @@ export default function AddToLibrary({
                 </nav>
 
                 {tab === 'bible' && (
-                    <div className="space-y-10">
-                        <ByReference
-                            references={references}
-                            translations={translations}
-                            defaultId={default_translation_id}
-                        />
-                        <section className="space-y-3">
-                            <div>
-                                <h2 className="font-semibold">Or browse</h2>
+                    <div className="space-y-8">
+                        <div className="space-y-6">
+                            <ByReference
+                                // A new search fills the box with what was typed.
+                                key={find?.request}
+                                references={references}
+                                translations={translations}
+                                translationId={translationId}
+                                onTranslation={setTranslationId}
+                            />
+                            {find && (
+                                <PassageSuggestions find={find} found={found} />
+                            )}
+                        </div>
+                        <Collapsible
+                            open={browsing}
+                            onOpenChange={setBrowsing}
+                            className="space-y-4 border-t pt-4"
+                        >
+                            <CollapsibleTrigger asChild>
+                                <Button variant="ghost" className="-ml-3">
+                                    <ChevronDown
+                                        className={cn(
+                                            'transition-transform',
+                                            browsing && 'rotate-180',
+                                        )}
+                                    />
+                                    Or browse by book
+                                </Button>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent className="space-y-3">
                                 <p className="text-sm text-muted-foreground">
                                     Pick a book, then tick chapters or verses.
                                     You can add from several books at once.
                                 </p>
-                            </div>
-                            <BiblePicker
-                                translations={translations}
-                                default_translation_id={default_translation_id}
-                                books={books}
-                            />
-                        </section>
+                                <BiblePicker
+                                    translationId={translationId}
+                                    books={books}
+                                />
+                            </CollapsibleContent>
+                        </Collapsible>
                     </div>
                 )}
 
@@ -128,72 +170,286 @@ export default function AddToLibrary({
     );
 }
 
+type Preview =
+    | {
+          status: 'passage';
+          label: string;
+          verse_count: number;
+          verses: { chapter: number; number: number; text: string }[] | null;
+          in_library: boolean;
+      }
+    | { status: 'description' }
+    | { status: 'invalid'; message: string };
+
+/** Looks up what a typed reference would add, a moment after typing stops. */
+function usePreview(references: string, translationId: number | null) {
+    const [preview, setPreview] = useState<{
+        key: string;
+        value: Preview | null;
+    } | null>(null);
+    const key = `${translationId}:${references.trim()}`;
+
+    useEffect(() => {
+        if (references.trim() === '' || translationId === null) {
+            return;
+        }
+
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            fetch(
+                previewRoute({
+                    query: { references, translation_id: translationId },
+                }).url,
+                {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal,
+                },
+            )
+                .then((response) => (response.ok ? response.json() : null))
+                .then((value: Preview | null) => setPreview({ key, value }))
+                .catch(() => {});
+        }, 350);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [key, references, translationId]);
+
+    // Only the answer for what's in the box now.
+    return preview?.key === key ? preview.value : null;
+}
+
 function ByReference({
     references,
     translations,
-    defaultId,
+    translationId,
+    onTranslation,
 }: {
     references: string;
     translations: Translation[];
-    defaultId: number | null;
+    translationId: number | null;
+    onTranslation: (id: number) => void;
 }) {
     const [value, setValue] = useState(references);
+    const after = useRef<'learn' | null>(null);
+    const preview = usePreview(value, translationId);
+    const translation = translations.find(({ id }) => id === translationId);
+    const isDescription = preview?.status === 'description';
 
     return (
         <Form
             {...LibraryController.store.form()}
-            className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+            transform={(data) => ({ ...data, after: after.current })}
+            className="space-y-4"
         >
             {({ processing, errors }) => (
                 <>
-                    <div className="grid gap-3 sm:flex sm:items-end">
-                        <div className="grid flex-1 gap-2">
-                            <Label htmlFor="references">Type a reference</Label>
-                            <Input
-                                id="references"
-                                name="references"
-                                value={value}
-                                onChange={(event) =>
-                                    setValue(event.target.value)
-                                }
-                                required
-                                autoFocus
-                                autoComplete="off"
-                                placeholder="Psalm 23; John 3:16–18"
-                                className="font-reference"
-                                {...errorProps('references', errors.references)}
+                    <input
+                        type="hidden"
+                        name="translation_id"
+                        value={translationId ?? ''}
+                    />
+                    <div className="grid gap-2">
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                            <Label htmlFor="references">
+                                Type a reference or what you’re looking for
+                            </Label>
+                            <TranslationToggle
+                                translations={translations}
+                                value={translationId}
+                                onChange={onTranslation}
                             />
                         </div>
-                        <TranslationSelect
-                            translations={translations}
-                            defaultId={defaultId}
+                        <Input
+                            id="references"
+                            name="references"
+                            value={value}
+                            onChange={(event) => setValue(event.target.value)}
+                            required
+                            autoFocus
+                            autoComplete="off"
+                            placeholder="Psalm 23, or verses about the armor of God"
+                            className="h-11 text-base"
+                            {...errorProps('references', errors.references)}
                         />
-                        <Button disabled={processing}>
-                            {processing && <Spinner />}
-                            Add
-                        </Button>
+                        <InputError
+                            id="references-error"
+                            message={errors.references}
+                        />
+                        <InputError message={errors.translation_id} />
+                        {value.trim() === '' && (
+                            <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                                Try
+                                {examples.map((example) => (
+                                    <button
+                                        key={example}
+                                        type="button"
+                                        onClick={() => setValue(example)}
+                                        className="rounded-sm border bg-background px-2 py-0.5 text-foreground hover:bg-accent"
+                                    >
+                                        {example}
+                                    </button>
+                                ))}
+                            </p>
+                        )}
                     </div>
-                    <InputError
-                        id="references-error"
-                        message={errors.references}
-                    />
-                    <InputError message={errors.translation_id} />
-                    <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                        Try
-                        {examples.map((example) => (
-                            <button
-                                key={example}
-                                type="button"
-                                onClick={() => setValue(example)}
-                                className="rounded-sm border bg-background px-2 py-0.5 font-reference text-foreground hover:bg-accent"
+
+                    {preview?.status === 'passage' && translation && (
+                        <PreviewCard
+                            preview={preview}
+                            code={translation.code}
+                        />
+                    )}
+                    {preview?.status === 'invalid' && !errors.references && (
+                        <p className="text-sm text-muted-foreground">
+                            {preview.message}
+                        </p>
+                    )}
+                    {isDescription && (
+                        <p className="text-sm text-muted-foreground">
+                            That isn’t a reference, so Claude can suggest
+                            passages about it.
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-3">
+                        {isDescription ? (
+                            <Button
+                                disabled={processing}
+                                onClick={() => (after.current = null)}
                             >
-                                {example}
-                            </button>
-                        ))}
-                    </p>
+                                {processing && <Spinner />}
+                                Find passages
+                            </Button>
+                        ) : (
+                            <>
+                                <Button
+                                    disabled={processing}
+                                    onClick={() => (after.current = 'learn')}
+                                >
+                                    {processing &&
+                                        after.current === 'learn' && (
+                                            <Spinner />
+                                        )}
+                                    {preview?.status === 'passage' &&
+                                    preview.in_library
+                                        ? 'Learn it now'
+                                        : 'Add and learn it now'}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    disabled={processing}
+                                    onClick={() => (after.current = null)}
+                                >
+                                    {processing && after.current === null && (
+                                        <Spinner />
+                                    )}
+                                    Add for later
+                                </Button>
+                            </>
+                        )}
+                    </div>
                 </>
             )}
         </Form>
+    );
+}
+
+// One choice of translation for the whole page, starting from Settings.
+function TranslationToggle({
+    translations,
+    value,
+    onChange,
+}: {
+    translations: Translation[];
+    value: number | null;
+    onChange: (id: number) => void;
+}) {
+    if (translations.length <= 1) {
+        return null;
+    }
+
+    return (
+        <div
+            role="radiogroup"
+            aria-label="Translation"
+            className="inline-flex rounded-md border bg-background p-0.5"
+        >
+            {translations.map((translation) => (
+                <button
+                    key={translation.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={translation.id === value}
+                    title={translation.name}
+                    onClick={() => onChange(translation.id)}
+                    className={cn(
+                        'rounded-sm px-2.5 py-1 text-sm font-medium transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                        translation.id === value
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground',
+                    )}
+                >
+                    {translation.code}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function PreviewCard({
+    preview,
+    code,
+}: {
+    preview: Extract<Preview, { status: 'passage' }>;
+    code: string;
+}) {
+    const count = preview.verse_count;
+    const crossesChapters =
+        new Set(preview.verses?.map(({ chapter }) => chapter)).size > 1;
+
+    return (
+        <div className="space-y-3" aria-live="polite">
+            <IndexCard
+                reference={`${preview.label} · ${code}`}
+                footer={
+                    <>
+                        <span>
+                            {count} {count === 1 ? 'verse' : 'verses'}
+                        </span>
+                        {preview.in_library && (
+                            <span>Already in your library</span>
+                        )}
+                    </>
+                }
+            >
+                {preview.verses ? (
+                    <p>
+                        {preview.verses.map((verse, index) => (
+                            <Fragment key={`${verse.chapter}:${verse.number}`}>
+                                {index > 0 && ' '}
+                                {preview.verses!.length > 1 && (
+                                    <sup className="mr-1 font-sans text-xs text-muted-foreground">
+                                        {crossesChapters
+                                            ? `${verse.chapter}:${verse.number}`
+                                            : verse.number}
+                                    </sup>
+                                )}
+                                {verse.text}
+                            </Fragment>
+                        ))}
+                    </p>
+                ) : (
+                    <p className="font-sans text-base text-muted-foreground">
+                        {count > 60
+                            ? 'That’s too long to show here, but you can still add it.'
+                            : 'The text couldn’t load, but you can still add it.'}
+                    </p>
+                )}
+            </IndexCard>
+            {code === 'ESV' && preview.verses && <EsvNotice />}
+        </div>
     );
 }
 
@@ -211,7 +467,7 @@ function Starters({ starters }: { starters: Starter[] }) {
                 {starters.map((starter) => (
                     <li key={starter.slug}>
                         <article className="flex h-full flex-col rounded-lg border bg-card p-4">
-                            <p className="font-reference text-xs text-muted-foreground uppercase">
+                            <p className="text-xs text-muted-foreground">
                                 {starter.kind} · {starter.cards}{' '}
                                 {starter.cards === 1 ? 'card' : 'cards'}
                             </p>

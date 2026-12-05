@@ -8,6 +8,7 @@ Route::middleware('auth')->group(function () {
     Route::get('library', [LibraryController::class, 'index'])->name('library.index');
     Route::get('library/add', [LibraryController::class, 'add'])->name('library.add');
     Route::post('library', [LibraryController::class, 'store'])->name('library.store');
+    Route::get('library/preview', [LibraryController::class, 'preview'])->middleware('throttle:60,1')->name('library.preview');
     Route::post('library/browse', [LibraryController::class, 'addRanges'])->name('library.add-ranges');
     Route::delete('library/verses/{unit}', [LibraryController::class, 'destroyVerse'])->name('library.destroy-verse');
 

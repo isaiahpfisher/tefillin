@@ -8,8 +8,10 @@ export type Progress = {
     due: number;
 };
 
-// How much of a chapter or text is memorized, learning, and new, as one bar.
-// The counts are always written out too, so it never relies on color alone.
+// How much of a chapter or text is memorized, practicing, and new, as one bar.
+// Practicing is hatched as well as tinted, and the counts are always written
+// out too, so it never relies on color alone. (The data calls practicing
+// "learning", FSRS's word; on screen, learning is the Learn mode.)
 export function MemoryBar({
     progress,
     className,
@@ -33,18 +35,18 @@ export function MemoryBar({
                 style={{ width: percent(memorized) }}
             />
             <div
-                className="h-full bg-primary/60"
+                className="hatched h-full bg-primary/45"
                 style={{ width: percent(learning) }}
             />
         </div>
     );
 }
 
-/** "4 memorized · 2 learning · 1 new" */
+/** "4 memorized · 2 practicing · 1 new" */
 export function progressText({ new: fresh, learning, memorized }: Progress) {
     return [
         memorized > 0 && `${memorized} memorized`,
-        learning > 0 && `${learning} learning`,
+        learning > 0 && `${learning} practicing`,
         fresh > 0 && `${fresh} new`,
     ]
         .filter(Boolean)
@@ -57,8 +59,8 @@ export function DueBadge({ due }: { due: number }) {
     }
 
     return (
-        <span className="inline-flex items-center gap-1 rounded-sm border border-word-wrong/50 px-1.5 py-0.5 text-xs font-semibold text-word-wrong">
-            {due} due
+        <span className="inline-flex items-center gap-1 rounded-sm border border-primary px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap text-primary">
+            {due} to review
         </span>
     );
 }

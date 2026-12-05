@@ -18,7 +18,8 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-// A "…" menu with a few links, and removing the thing from the library.
+// A "…" menu with a few links, and removing the thing from the library when
+// it can be removed from here.
 export function ItemActions({
     label,
     removeUrl,
@@ -26,8 +27,8 @@ export function ItemActions({
     children,
 }: {
     label: string;
-    /** Where to send DELETE. */
-    removeUrl: string;
+    /** Where to send DELETE, if it can be removed from here. */
+    removeUrl?: string;
     /** What goes with it, such as "its 6 verses". */
     removeWhat?: string;
     /** Menu items shown before Remove. */
@@ -51,19 +52,23 @@ export function ItemActions({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                     {children}
-                    <DropdownMenuItem onSelect={() => setConfirming(true)}>
-                        Remove from library…
-                    </DropdownMenuItem>
+                    {removeUrl && (
+                        <DropdownMenuItem onSelect={() => setConfirming(true)}>
+                            Remove from library…
+                        </DropdownMenuItem>
+                    )}
                 </DropdownMenuContent>
             </DropdownMenu>
 
-            <RemoveDialog
-                label={label}
-                url={removeUrl}
-                what={removeWhat}
-                open={confirming}
-                onOpenChange={setConfirming}
-            />
+            {removeUrl && (
+                <RemoveDialog
+                    label={label}
+                    url={removeUrl}
+                    what={removeWhat}
+                    open={confirming}
+                    onOpenChange={setConfirming}
+                />
+            )}
         </>
     );
 }

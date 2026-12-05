@@ -129,7 +129,7 @@ test('an exhausted allowance is shown on the page', function () {
 test('in development the fake transcript is what gets graded', function () {
     $id = startPageSession(['unit_ids' => [$this->unit->id]]);
 
-    finishPageSession($id, PAGE_SECRET)->assertOk()->assertJsonPath('units.0.grade', 'easy');
+    finishPageSession($id, PAGE_SECRET)->assertOk()->assertJsonPath('units.0.grade', 'good');
 });
 
 test('in development there is no stream, so live feedback judges the typed transcript', function () {
@@ -168,7 +168,7 @@ test('a section’s results offer the same cards again', function () {
 
     $this->get(route('recitations.show', $id))->assertInertia(fn (Assert $page) => $page
         ->where('title', 'Part one')
-        ->where('grade', 'easy')
+        ->where('grade', 'good')
         ->has('units', 2)
         ->where('again.units', [$this->unit->id, $second->id]));
 });

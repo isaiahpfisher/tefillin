@@ -61,7 +61,7 @@ export function IndexCard({
                 {children}
             </div>
             {footer && (
-                <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 font-reference text-sm text-muted-foreground">
+                <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
                     {footer}
                 </div>
             )}

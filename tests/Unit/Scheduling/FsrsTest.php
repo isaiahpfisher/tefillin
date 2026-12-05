@@ -20,7 +20,8 @@ test('it matches the reference memory state vector', function () {
 });
 
 test('it matches the reference interval history', function () {
-    $fsrs = new Fsrs;
+    // The reference aims for 90% recall with no practical maximum.
+    $fsrs = new Fsrs(36500);
     $state = null;
 
     // [grade, days since the last review, expected interval]. Null is where the
@@ -45,7 +46,7 @@ test('it matches the reference interval history', function () {
         $state = $fsrs->review($state, $grade, $elapsed);
 
         if ($expected !== null) {
-            expect($fsrs->interval($state->stability))->toBe($expected);
+            expect($fsrs->interval($state->stability, 0.9))->toBe($expected);
         }
     }
 });
@@ -54,7 +55,19 @@ test('the first recitation sets the initial interval, at least a day', function 
     $fsrs = new Fsrs;
 
     expect($fsrs->interval($fsrs->review(null, $grade, 0)->stability))->toBe($days);
-})->with([[Grade::Again, 1], [Grade::Hard, 1], [Grade::Good, 2], [Grade::Easy, 8]]);
+})->with([[Grade::Again, 1], [Grade::Hard, 1], [Grade::Good, 1], [Grade::Easy, 3]]);
+
+test('intervals stop at 180 days', function () {
+    expect((new Fsrs)->interval(100000))->toBe(180)
+        ->and((new Fsrs(36500))->interval(100000, 0.9))->toBe(36500);
+});
+
+test('a higher recall target brings reviews back sooner', function () {
+    $fsrs = new Fsrs;
+
+    expect($fsrs->interval(30, 0.97))->toBeLessThan($fsrs->interval(30, 0.95))
+        ->and($fsrs->interval(30, 0.95))->toBeLessThan($fsrs->interval(30, 0.9));
+});
 
 test('a same-day Hard review does not reduce stability', function () {
     $fsrs = new Fsrs;

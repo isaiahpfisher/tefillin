@@ -53,6 +53,7 @@ class ProgressHighlights
 
         return [
             'words' => $words,
+            'recitations' => $attempts->count(),
             'box' => $box,
             'weekly_scores' => $this->weeklyScores($attempts, $today),
             'improved' => $this->improved($units, $byUnit),
@@ -88,7 +89,7 @@ class ProgressHighlights
 
     /**
      * Every chapter and text, with each verse or card in order as new,
-     * learning, or memorized.
+     * learning (practicing, on screen), or memorized.
      *
      * @param  Collection<int, Unit>  $units
      * @return list<array{label: string, detail: string, url: string, cells: list<string>}>

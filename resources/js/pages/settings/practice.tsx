@@ -3,6 +3,8 @@ import PracticeController from '@/actions/App/Http/Controllers/Settings/Practice
 import { GradingModeField } from '@/components/grading-mode';
 import type { GradingMode } from '@/components/grading-mode';
 import { PassingScore } from '@/components/passing-score';
+import { NewPerDayField, ReviewPaceField } from '@/components/schedule-fields';
+import type { ReviewPace } from '@/components/schedule-fields';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,8 @@ type Props = {
         live_feedback: boolean;
         auto_end_seconds: number;
         stall_seconds: number;
+        new_per_day: number;
+        review_pace: ReviewPace;
     };
     usage: {
         used_seconds: number;
@@ -138,6 +142,22 @@ export default function Practice({ translations, settings, usage }: Props) {
                                     </div>
                                 </div>
                                 <InputError message={errors.live_feedback} />
+                            </div>
+
+                            <div className="grid gap-6 border-t pt-6">
+                                <Heading
+                                    variant="small"
+                                    title="Schedule"
+                                    description="What Today asks of you"
+                                />
+                                <NewPerDayField
+                                    value={settings.new_per_day}
+                                    error={errors.new_per_day}
+                                />
+                                <ReviewPaceField
+                                    pace={settings.review_pace}
+                                    error={errors.review_pace}
+                                />
                             </div>
 
                             <div className="grid gap-4 border-t pt-6">

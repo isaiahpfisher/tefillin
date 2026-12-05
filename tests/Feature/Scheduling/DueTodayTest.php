@@ -1,6 +1,7 @@
 <?php
 
 use App\Bible\Book;
+use App\Grading\Judge\Verdict;
 use App\Models\Document;
 use App\Models\ReviewState;
 use App\Models\Section;
@@ -8,6 +9,8 @@ use App\Models\TranscriptionUsage;
 use App\Models\Translation;
 use App\Models\Unit;
 use App\Models\User;
+use App\Scheduling\DueToday;
+use App\Scheduling\RecordAttempt;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -57,6 +60,8 @@ test('adjacent due verses become one run, as in the spec', function () {
     expect(array_column($items, 'title'))->toBe(['Romans 8:1–4', 'Romans 8:12'])
         ->and(array_column($items, 'detail'))->toBe(['4 verses · KJV', '1 verse · KJV'])
         ->and(array_column($items, 'kind'))->toBe(['verse', 'verse'])
+        ->and(array_column($items, 'source'))->toBe(['Romans 8 · KJV', 'Romans 8 · KJV'])
+        ->and(array_column($items, 'label'))->toBe(['Romans 8:1–4', 'Romans 8:12'])
         ->and(array_column($items, 'count'))->toBe([4, 1])
         ->and(array_column($items, 'key'))->toBe(['units-'.$units->take(4)->pluck('id')->implode('-'), 'units-'.$units[4]->id])
         ->and($items[0]['query'])->toBe(['units' => $units->take(4)->pluck('id')->all()])
@@ -114,7 +119,10 @@ test('custom units run by position within a section', function () {
     // Several cards go by the text's name, and one by its question.
     expect(array_column($items, 'title'))->toBe(['Catechism', 'Q5?'])
         ->and(array_column($items, 'detail'))->toBe(['Part one · 2 cards', 'Catechism · Part one'])
-        ->and(array_column($items, 'kind'))->toBe(['card', 'card']);
+        ->and(array_column($items, 'kind'))->toBe(['card', 'card'])
+        // Today shows where each is from once, and exactly which cards.
+        ->and(array_column($items, 'source'))->toBe(['Catechism · Part one', 'Catechism · Part one'])
+        ->and(array_column($items, 'label'))->toBe(['Cards 1–2', 'Q5?']);
 });
 
 test('a whole section due at once names its text and section', function () {
@@ -191,4 +199,63 @@ test('it does not start on its own when the allowance is used up', function () {
 
     $this->get(route('recitations.create', ['units' => [$due->id], 'start' => 1]))
         ->assertInertia(fn (Assert $page) => $page->where('autostart', false));
+});
+
+/**
+ * @return array<string, mixed>
+ */
+function todayPlan(): array
+{
+    return test()->get(route('dashboard'))->assertOk()->viewData('page')['props'];
+}
+
+test('new verses are offered to learn, up to the number a day', function () {
+    $this->user->update(['new_per_day' => 2]);
+    $units = collect([1, 2, 3, 5])->map(fn (int $verse) => Unit::factory()->scripture(Book::Psalms, 23, $verse, $this->kjv)->for($this->user)->create());
+
+    $plan = todayPlan();
+
+    expect(array_column($plan['learn'], 'title'))->toBe(['Psalm 23:1–2'])
+        ->and($plan['learn'][0]['query'])->toBe(['units' => $units->take(2)->pluck('id')->all()])
+        ->and($plan['more_new'])->toBe(2)
+        ->and($plan['new_per_day'])->toBe(2)
+        ->and($plan['next_new'])->toBeNull();
+});
+
+test('a new verse recited for the first time today uses up one of the day\'s', function () {
+    $first = Unit::factory()->scripture(Book::Psalms, 23, 1, $this->kjv)->for($this->user)->create();
+    Unit::factory()->scripture(Book::Psalms, 23, 2, $this->kjv)->for($this->user)->create();
+
+    expect(array_column(todayPlan()['learn'], 'title'))->toBe(['Psalm 23:1']);
+
+    app(RecordAttempt::class)->forUnit($first, new Verdict(100, 'said', 'Word for word.'), 100, 85, 'The LORD is my shepherd.');
+
+    $plan = todayPlan();
+
+    expect($plan['learn'])->toBe([])
+        ->and($plan['more_new'])->toBe(1)
+        ->and($plan['next_new']['title'])->toBe('Psalm 23:2');
+});
+
+test('no new verses are suggested when the number a day is zero', function () {
+    $this->user->update(['new_per_day' => 0]);
+    Unit::factory()->scripture(Book::Psalms, 23, 1, $this->kjv)->for($this->user)->create();
+
+    expect(todayPlan()['learn'])->toBe([]);
+});
+
+test('after time away, the most forgotten come due first and the rest wait', function () {
+    $units = collect(range(1, DueToday::DAILY_REVIEWS + 2))->map(fn (int $verse) => dueVerse(Book::Psalms, 119, $verse));
+    // Two verses with strong memories are the safest to leave for tomorrow.
+    foreach ([$units[0], $units[5]] as $strong) {
+        $strong->reviewState->update(['stability' => 500.0]);
+    }
+
+    $plan = todayPlan();
+    $ids = collect($plan['items'])->flatMap(fn (array $run) => $run['query']['units']);
+
+    expect($ids)->toHaveCount(DueToday::DAILY_REVIEWS)
+        ->and($ids)->not->toContain($units[0]->id)
+        ->and($ids)->not->toContain($units[5]->id)
+        ->and($plan['more_reviews'])->toBe(2);
 });

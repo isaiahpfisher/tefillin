@@ -62,7 +62,7 @@ test('the demo tells its story on every page', function () {
 
     expect($progress['streak'])->toBe(1)
         ->and($progress['total_units'])->toBe(6 + 107 + 3 + 6 + 24)
-        ->and($progress['recent'])->not->toBeEmpty();
+        ->and($progress['recitations'])->toBeGreaterThan(0);
 
     $library = demoPage(route('library.index'));
 
@@ -144,7 +144,7 @@ test('the example results show mistakes, forgiven differences and a hint', funct
 
     expect($results['title'])->toBe('The Apostles’ Creed')
         ->and($results['units'])->toHaveCount(3)
-        ->and($results['grade'])->toBe('good')
+        ->and($results['grade'])->toBe('hard')
         ->and(array_column($results['units'], 'skipped'))->toBe([false, false, false])
         ->and($notes->where('counts', true)->pluck('kind')->all())->toBe(['missed', 'changed', 'changed'])
         ->and($notes->where('counts', true)->pluck('said')->all())->toBe(['', 'dead, buried', 'community of saints'])

@@ -5,7 +5,7 @@ import { ItemActions } from '@/components/item-actions';
 import type { Progress } from '@/components/memory-bar';
 import { ReciteHeader } from '@/components/recite-header';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { UnitList } from '@/components/unit-list';
+import { ListToolbar, UnitList, useListView } from '@/components/unit-list';
 import type { ListedUnit } from '@/components/unit-list';
 import { add, destroyChapter, destroyVerse } from '@/routes/library';
 
@@ -20,7 +20,6 @@ export default function Chapter({
     total,
     text_available,
     progress,
-    threshold,
     verses,
 }: {
     translation: { code: string; name: string; is_esv: boolean };
@@ -31,9 +30,9 @@ export default function Chapter({
     total: number;
     text_available: boolean;
     progress: Progress;
-    threshold: number;
     verses: Verse[];
 }) {
+    const [view, setView] = useListView();
     const units: ListedUnit[] = verses.map((verse) => ({
         ...verse,
         number: verse.verse,
@@ -53,6 +52,9 @@ export default function Chapter({
                     all={units.map((unit) => unit.id)}
                     due={units
                         .filter((unit) => unit.is_due)
+                        .map((unit) => unit.id)}
+                    fresh={units
+                        .filter((unit) => unit.status === 'new')
                         .map((unit) => unit.id)}
                     noun="verse"
                     actions={
@@ -92,12 +94,15 @@ export default function Chapter({
                     </p>
                 )}
 
-                <UnitList
-                    units={units}
-                    noun="verse"
-                    threshold={threshold}
-                    removeUrl={(unit) => destroyVerse(unit.id).url}
-                />
+                <div className="space-y-2">
+                    <ListToolbar view={view} onChange={setView} noun="verse" />
+                    <UnitList
+                        units={units}
+                        noun="verse"
+                        view={view}
+                        removeUrl={(unit) => destroyVerse(unit.id).url}
+                    />
+                </div>
 
                 {translation.is_esv && <EsvNotice />}
             </div>

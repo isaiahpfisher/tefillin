@@ -4,9 +4,7 @@ namespace App\Progress;
 
 use App\Models\Attempt;
 use App\Models\ReviewState;
-use App\Models\Unit;
 use App\Models\User;
-use App\Recitation\RecitationPrompts;
 use Carbon\CarbonImmutable;
 
 /**
@@ -14,9 +12,7 @@ use Carbon\CarbonImmutable;
  */
 class OverallProgress
 {
-    private const CALENDAR_WEEKS = 52;
-
-    private const RECENT_ATTEMPTS = 8;
+    private const CALENDAR_WEEKS = 12;
 
     public function __construct(private ProgressHighlights $highlights) {}
 
@@ -44,7 +40,6 @@ class OverallProgress
             'longest_streak' => max($streak, $longest),
             'week' => $this->week($user, $today),
             'calendar' => $this->calendar($user, $today),
-            'recent' => $this->recent($user),
             ...$this->highlights->for($user, $today, $streak, $longest),
         ];
     }
@@ -162,30 +157,5 @@ class OverallProgress
         }
 
         return $days;
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function recent(User $user): array
-    {
-        return array_values(Attempt::where('user_id', $user->id)
-            ->with('attemptable')
-            ->latest('id')
-            ->limit(self::RECENT_ATTEMPTS)
-            ->get()
-            ->map(function (Attempt $attempt) {
-                $item = $attempt->attemptable;
-
-                return [
-                    'id' => $attempt->id,
-                    'item_id' => $attempt->attemptable_id,
-                    'label' => $item instanceof Unit ? RecitationPrompts::forUnit($item) : 'Removed',
-                    'practiced_on' => CarbonImmutable::parse($attempt->practiced_on)->toDateString(),
-                    'accuracy' => (int) round($attempt->accuracy),
-                    'grade' => $attempt->grade->value,
-                ];
-            })
-            ->all());
     }
 }

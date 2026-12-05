@@ -4,6 +4,7 @@ namespace App\Library;
 
 use App\Bible\EsvLimit;
 use App\Bible\VerseRange;
+use App\Models\Translation;
 use App\Models\Unit;
 use App\Models\Verse;
 use App\Services\Esv\EsvClient;
@@ -77,20 +78,35 @@ class UnitText
         $first = $group[0][0];
         $range = $first->verseRange() ?? throw MissingUnitText::for($first);
         $numbers = array_column($group, 1);
+        $translation = $first->translation ?? throw MissingUnitText::for($first);
+        $verses = $this->forRange($translation, new VerseRange($range->book, $range->chapter, min($numbers), max($numbers)));
 
-        if ($first->translation?->isEsv()) {
+        return array_intersect_key($verses, array_flip($numbers));
+    }
+
+    /**
+     * The text of a run of verses in one chapter, such as a passage being
+     * previewed before it's added (§4.4). ESV text is fetched, never stored.
+     *
+     * @return array<int, string> Verse number => text. A verse the translation leaves out is missing.
+     *
+     * @throws EsvRequestFailed
+     */
+    public function forRange(Translation $translation, VerseRange $range): array
+    {
+        if ($translation->isEsv()) {
             // Crossway's per-request limit. A chapter is always within it.
-            if (! EsvLimit::allows(new VerseRange($range->book, $range->chapter, min($numbers), max($numbers)))) {
+            if (! EsvLimit::allows($range)) {
                 throw new EsvRequestFailed("{$range->book->label()} {$range->chapter} is more ESV text than one request may fetch.");
             }
 
-            return $this->esv->verses($range->book->label(), $range->chapter, min($numbers), max($numbers));
+            return $this->esv->verses($range->book->label(), $range->chapter, $range->from, $range->to);
         }
 
-        return Verse::where('translation_id', $first->translation_id)
+        return Verse::where('translation_id', $translation->id)
             ->where('book', $range->book)
             ->where('chapter', $range->chapter)
-            ->whereIn('verse', $numbers)
+            ->whereBetween('verse', [$range->from, $range->to])
             ->pluck('text', 'verse')
             ->all();
     }

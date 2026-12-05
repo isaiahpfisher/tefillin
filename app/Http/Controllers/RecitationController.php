@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Bible\VerseRange;
 use App\Grading\Judge\JudgingFailed;
 use App\Http\Requests\Recitation\LiveTranscriptRequest;
 use App\Http\Requests\Recitation\RecitationAudioRequest;
 use App\Http\Requests\Recitation\StartRecitationRequest;
+use App\Library\BackLink;
 use App\Library\MissingUnitText;
 use App\Models\RecitationSession;
 use App\Models\Unit;
@@ -39,7 +39,7 @@ class RecitationController extends Controller
      * The screen before recording starts. No session exists until Start is
      * pressed, so opening this page uses nothing and fetches no ESV text.
      */
-    public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response
+    public function create(Request $request, StartRecitation $start, UsageQuota $quota): Response|JsonResponse
     {
         $user = $request->user();
 
@@ -49,7 +49,7 @@ class RecitationController extends Controller
             abort(404);
         }
 
-        return Inertia::render('recitations/recite', [
+        return $this->page($request, 'recitations/recite', [
             'title' => RecitationPrompts::title($units),
             // Cards with prompts are answered one at a time. Anything else,
             // such as verses or a creed, is recited straight through.
@@ -58,7 +58,7 @@ class RecitationController extends Controller
             'count' => count($units),
             'is_scripture' => $units[0]->isScripture(),
             'unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units),
-            'back' => $this->back($units[0]),
+            'back' => BackLink::for($units[0]),
             'is_esv' => $units[0]->isEsv(),
             'translation' => $units[0]->translationCode(),
             'threshold' => $user->threshold,
@@ -79,15 +79,17 @@ class RecitationController extends Controller
         abort_unless($session->isCompleted(), 404);
 
         $user = $request->user();
-        $remaining = $due->for($user);
+        $plan = $due->plan($user);
         $units = $session->units();
+        // Today's plan goes on from here: reviews first, then learning (§7.1).
+        $next = $plan['reviews'][0] ?? (isset($plan['learn'][0]) ? [...$plan['learn'][0], 'kind' => 'learn'] : null);
 
         return Inertia::render('recitations/results', [
             ...$results->for($session, $user),
-            'next' => $quota->isExhausted($user) ? null : ($remaining[0] ?? null),
-            'remaining' => count($remaining),
+            'next' => $quota->isExhausted($user) ? null : $next,
+            'remaining' => count($plan['reviews']) + count($plan['learn']),
             'again' => ['units' => $session->unit_ids],
-            'back' => $this->back($units[0]),
+            'back' => BackLink::for($units[0]),
         ]);
     }
 
@@ -244,32 +246,6 @@ class RecitationController extends Controller
         $ids = $request->input('unit_ids', $request->query('units', []));
 
         return array_values(array_map(intval(...), array_filter((array) $ids, is_numeric(...))));
-    }
-
-    /**
-     * Where the recitation came from in the library, to go back to.
-     *
-     * @return array{label: string, url: string}
-     */
-    private function back(Unit $unit): array
-    {
-        if ($unit->isScripture() && $unit->book !== null && $unit->translation !== null) {
-            return [
-                'label' => VerseRange::labelVerses($unit->book, (int) $unit->chapter, Unit::active()->where([
-                    'user_id' => $unit->user_id,
-                    'translation_id' => $unit->translation_id,
-                    'book' => $unit->book->value,
-                    'chapter' => $unit->chapter,
-                ])->pluck('verse')->map(intval(...))),
-                'url' => route('library.chapter', ['translation' => $unit->translation->code, 'bookNumber' => $unit->book->value, 'chapter' => $unit->chapter]),
-            ];
-        }
-
-        $document = $unit->section?->document;
-
-        return $document === null
-            ? ['label' => 'Library', 'url' => route('library.index')]
-            : ['label' => $document->title, 'url' => route('documents.show', $document)];
     }
 
     private function audio(RecitationAudioRequest $request): ?UploadedFile

@@ -239,7 +239,8 @@ function shorten(text: string) {
         : text;
 }
 
-// The score that decided a pass, with what was needed marked on it.
+// The score that decided a pass, with what was needed marked on it. The score
+// itself is written beside it, so only the passing mark is labelled.
 export function ScoreBar({
     score,
     threshold,
@@ -272,9 +273,8 @@ export function ScoreBar({
             </div>
             <p
                 aria-hidden="true"
-                className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-muted-foreground"
+                className="mt-1 flex justify-end text-sm text-muted-foreground"
             >
-                <span>{score}%</span>
                 <span>{threshold}% to pass</span>
             </p>
         </div>

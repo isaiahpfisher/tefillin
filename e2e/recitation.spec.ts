@@ -46,13 +46,17 @@ test.beforeEach(async ({ page }) => {
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page).toHaveURL(/dashboard/);
 
-    await page.goto('/library');
-    await page.getByPlaceholder(/Rom 8:28/).fill('Phil 4:4');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.goto('/library/add');
+    await page.locator('#references').fill('Phil 4:4');
+    await page.getByRole('button', { name: 'Add for later' }).click();
     await expect(page.getByText('Added 1 verse.')).toBeVisible();
 
     await page.goto('/library/KJV/50/4');
-    await page.getByRole('link', { name: 'Recite verse 4' }).click();
+    // A new verse leads with Learn; reciting straight away is in its menu.
+    await page.getByRole('button', { name: 'More for Verse 4' }).click();
+    await page
+        .getByRole('menuitem', { name: 'Recite without learning' })
+        .click();
     await expect(
         page.getByRole('button', { name: 'Start', exact: true }),
     ).toBeVisible();
@@ -71,8 +75,11 @@ test('a repeated word does not end the recitation, but finishing does', async ({
 
     await say(page, VERSE);
     await expect(
-        page.getByRole('heading', { name: 'Every word right.' }),
+        page.getByRole('heading', { name: 'Word for word.' }),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(
+        page.locator('article').getByText('Every word right.'),
+    ).toBeVisible();
 });
 
 test('the space bar ends the recitation after clicking Hint', async ({
@@ -143,23 +150,22 @@ test('results show the text, what was said instead, and what to work on', async 
 
     const card = page.locator('article');
 
-    await expect(card.locator('.word-changed')).toHaveText('alway:');
+    // Only the word is marked; its punctuation stays plain.
+    await expect(card.locator('.word-changed')).toHaveText('alway');
     await expect(card.locator('.word-said del')).toHaveText('always');
-    await expect(card.locator('.word-missed')).toContainText('say,');
-    await expect(
-        card.getByRole('heading', { name: 'What to work on' }),
-    ).toBeVisible();
+    await expect(card.locator('.word-missed')).toContainText('say');
+    await expect(card.getByRole('heading', { name: 'Notes' })).toBeVisible();
 });
 
 test('leaving during a recitation asks first', async ({ page }) => {
     await start(page);
 
     page.once('dialog', (dialog) => void dialog.dismiss());
-    await page.getByRole('link', { name: 'Library' }).click();
+    await page.getByRole('link', { name: /^Close/ }).click();
     await expect(endButton(page)).toBeVisible();
 
     page.once('dialog', (dialog) => void dialog.accept());
-    await page.getByRole('link', { name: 'Library' }).click();
+    await page.getByRole('link', { name: /^Close/ }).click();
     await expect(page).toHaveURL(/library/);
 });
 
@@ -188,7 +194,7 @@ test.describe('a set of questions', () => {
     };
 
     test.beforeEach(async ({ page }) => {
-        await page.goto('/library/documents/create');
+        await page.goto('/library/texts/new');
         await page
             .getByLabel('Paste your text')
             .fill(cards.map(([q, a]) => `Q. ${q}\nA. ${a}`).join('\n\n'));
@@ -216,15 +222,21 @@ test.describe('a set of questions', () => {
         }
 
         await expect(
-            page.getByRole('heading', { name: 'Every word right.' }),
+            page.getByRole('heading', { name: '3 of 3 cards passed.' }),
         ).toBeVisible({ timeout: 15_000 });
-        await expect(page.getByText('No mistakes')).toHaveCount(3);
+
+        // One card at a time, each under its own tab.
+        await expect(page.getByRole('tab')).toHaveCount(3);
+        await expect(page.locator('article:visible')).toHaveCount(1);
 
         // Everything said is shown, even when it's all correct.
         const said = page.getByRole('region', { name: 'What you said' });
 
-        await expect(said).toHaveCount(3);
-        await expect(said.first()).toContainText(cards[0].join(' '));
+        await expect(said).toHaveCount(1);
+        await expect(said).toContainText(cards[0].join(' '));
+
+        await page.getByRole('tab', { name: /^Card 2/ }).click();
+        await expect(said).toContainText(cards[1].join(' '));
     });
 
     test('goes to the next card by itself after an answer', async ({
@@ -257,9 +269,13 @@ test.describe('a set of questions', () => {
         await press(page, 'Finish');
 
         await expect(
-            page.getByRole('heading', { name: 'Card by card' }),
+            page.getByRole('heading', { name: '2 of 3 cards passed.' }),
         ).toBeVisible({ timeout: 15_000 });
-        await expect(page.getByText('No mistakes')).toHaveCount(2);
+        // Hidden tabs included.
+        await expect(page.getByText('Every word right.')).toHaveCount(2);
+        await expect(
+            page.getByRole('link', { name: 'Learn it again' }),
+        ).toBeVisible();
         await expect(
             page.getByText('You didn’t answer this card.'),
         ).toHaveCount(1);
@@ -279,7 +295,7 @@ test.describe('a set of questions', () => {
         await press(page, 'Stop after card 1');
 
         await expect(
-            page.getByRole('heading', { name: 'Every word right.' }),
+            page.getByRole('heading', { name: 'Word for word.' }),
         ).toBeVisible({ timeout: 15_000 });
         await expect(page.getByText(/You stopped early. The 2/)).toBeVisible();
     });
@@ -304,7 +320,7 @@ test.describe('a set of questions', () => {
         }
 
         await expect(
-            page.getByRole('heading', { name: 'Every word right.' }),
+            page.getByRole('heading', { name: '3 of 3 cards passed.' }),
         ).toBeVisible({ timeout: 15_000 });
         expect(failures).toBe(2);
     });

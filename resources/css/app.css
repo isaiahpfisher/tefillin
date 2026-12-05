@@ -112,7 +112,8 @@
 .dark {
     --background: oklch(0.22 0.025 255);
     --foreground: oklch(0.94 0.012 240);
-    --card: oklch(0.275 0.028 255);
+    /* A step lighter than the desk and panels, so cards still read as paper. */
+    --card: oklch(0.3 0.03 255);
     --card-foreground: oklch(0.94 0.012 240);
     --popover: oklch(0.275 0.028 255);
     --popover-foreground: oklch(0.94 0.012 240);
@@ -135,7 +136,7 @@
     --chart-4: oklch(0.75 0.15 25);
     --chart-5: oklch(0.62 0.05 245);
 
-    --rule: oklch(0.37 0.035 245);
+    --rule: oklch(0.42 0.04 245);
     --hint: oklch(0.84 0.13 100);
     --hint-foreground: oklch(0.22 0.03 255);
     --word-wrong: oklch(0.75 0.15 25);
@@ -157,6 +158,15 @@
 }
 
 @layer components {
+    /* Diagonal hatching, so "practicing" isn't told apart by color alone. */
+    .hatched {
+        background-image: repeating-linear-gradient(
+            135deg,
+            transparent 0 2px,
+            color-mix(in oklch, var(--card) 70%, transparent) 2px 3.5px
+        );
+    }
+
     /* Lines sit just under the text's baseline; --line sets the spacing. */
     .ruled-lines {
         --line: 2.7rem;

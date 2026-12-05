@@ -11,13 +11,15 @@ import {
     ScoreBar,
     WhatYouSaid,
 } from '@/components/result-feedback';
+import { ResultTabs } from '@/components/results-tabs';
 import { Button } from '@/components/ui/button';
 import { useCountUp } from '@/hooks/use-count-up';
-import { formatDate } from '@/lib/dates';
+import { daysBetween, practiceToday, spanOfDays } from '@/lib/dates';
 import { toMarks } from '@/lib/marks';
 import type { Note } from '@/lib/marks';
 import { cn, withTranslation } from '@/lib/utils';
 import { dashboard } from '@/routes';
+import { show as learn } from '@/routes/learn';
 import { create as recite } from '@/routes/recitations';
 
 export type UnitResult = {
@@ -37,17 +39,35 @@ export type UnitResult = {
     hinted: string[];
     practiced_on: string;
     next_due_on: string | null;
+    /** False for a second recitation the same day, which left the schedule alone. */
+    counted: boolean;
+    /** Days between reviews before this recitation; null on the first. */
+    interval_before: number | null;
+    /** Days until the next review. */
+    interval_after: number | null;
 };
 
-type Next = { title: string; detail: string; query: { units: number[] } };
+type Result = UnitResult & { skipped: boolean };
+
+/** The next thing in today's plan: a review, or a new verse or card to learn. */
+type Next = {
+    key: string;
+    title: string;
+    detail: string;
+    kind: string;
+    count: number;
+    query: { units: number[] };
+};
 
 type Grading = { mode: 'verbatim' | 'meaning'; label: string };
 
 function headline(grade: Grade, mode: Grading['mode']) {
+    const perfect =
+        mode === 'meaning' ? 'All of it, in your words.' : 'Word for word.';
+
     return {
-        easy:
-            mode === 'meaning' ? 'All of it, in your words.' : 'Word for word.',
-        good: 'Nearly perfect.',
+        easy: perfect,
+        good: perfect,
         hard: 'Passed, with a few slips.',
         again: 'Not there yet.',
     }[grade];
@@ -77,7 +97,7 @@ export default function Results({
     grading: Grading;
     score: number;
     grade: Grade;
-    units: Array<UnitResult & { skipped: boolean }>;
+    units: Result[];
     unanswered: number;
     next: Next | null;
     remaining: number;
@@ -88,54 +108,66 @@ export default function Results({
     const single = units.length === 1 ? units[0] : null;
     const passed = grade !== 'again';
     const rounded = Math.round(score);
-    const notes = units.flatMap((unit) => unit.notes);
-    const hinted = units.flatMap((unit) => unit.hinted);
     const passedCount = units.filter((unit) => unit.grade !== 'again').length;
+    const schedule = single ? scheduleLine(single) : scheduleSummary(units);
+    const missed =
+        grade === 'again' || units.some((unit) => unit.grade === 'again');
 
     return (
         <>
             <Head title={`Results: ${title}`} />
 
             <div className="w-full space-y-8 p-4 sm:p-6">
-                <section className="space-y-5 rounded-lg border bg-card p-5 sm:p-7">
-                    <div className="flex items-start justify-between gap-6">
-                        <div className="min-w-0">
-                            <p className="font-reference text-sm text-muted-foreground">
-                                {withTranslation(
-                                    cards && source ? source : title,
-                                    translation,
+                <div className="space-y-4">
+                    <section className="space-y-5 rounded-lg border bg-card p-5 sm:p-7">
+                        <div className="flex items-start justify-between gap-6">
+                            <div className="min-w-0">
+                                <p className="font-reference text-sm text-muted-foreground">
+                                    {withTranslation(
+                                        cards && source ? source : title,
+                                        translation,
+                                    )}
+                                </p>
+                                <h1 className="mt-1 font-display text-3xl text-pretty sm:text-4xl">
+                                    {cards && units.length > 1
+                                        ? `${passedCount} of ${units.length} cards passed.`
+                                        : headline(grade, grading.mode)}
+                                </h1>
+                                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+                                    <GradeBadge grade={grade} />
+                                    {schedule && (
+                                        <span className="text-foreground">
+                                            {schedule}
+                                        </span>
+                                    )}
+                                    <span>Graded: {grading.label}</span>
+                                </div>
+                                {single?.summary && (
+                                    <MarginNote
+                                        passed={passed}
+                                        className="mt-3"
+                                    >
+                                        {single.summary}
+                                    </MarginNote>
                                 )}
-                            </p>
-                            <h1 className="mt-1 font-display text-3xl text-pretty sm:text-4xl">
-                                {cards && units.length > 1
-                                    ? `${passedCount} of ${units.length} cards passed.`
-                                    : headline(grade, grading.mode)}
-                            </h1>
-                            {single?.summary && (
-                                <MarginNote passed={passed} className="mt-3">
-                                    {single.summary}
-                                </MarginNote>
-                            )}
+                            </div>
+                            <ScoreStamp score={rounded} passed={passed} />
                         </div>
-                        <ScoreStamp score={rounded} passed={passed} />
-                    </div>
 
-                    <ScoreBar
-                        score={rounded}
-                        threshold={threshold}
-                        passed={passed}
+                        <ScoreBar
+                            score={rounded}
+                            threshold={threshold}
+                            passed={passed}
+                        />
+                    </section>
+
+                    <Actions
+                        next={next}
+                        again={again}
+                        remaining={remaining}
+                        learnAgain={missed}
                     />
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-                        <GradeBadge grade={grade} />
-                        <span>{nextReview(units)}</span>
-                        <span>Graded: {grading.label}</span>
-                    </div>
-
-                    <MarkKey notes={notes} hinted={hinted} />
-                </section>
-
-                {units.length > 1 && <Strip units={units} cards={cards} />}
+                </div>
 
                 {unanswered > 0 && (
                     <p className="text-muted-foreground">
@@ -150,21 +182,34 @@ export default function Results({
                 )}
 
                 {cards ? (
-                    units.map((unit, index) => (
+                    single ? (
                         <CardResult
-                            key={unit.attempt_id}
-                            unit={unit}
-                            reference={
-                                units.length > 1
-                                    ? `Card ${index + 1} of ${units.length}`
-                                    : withTranslation(
-                                          source ?? title,
-                                          translation,
-                                      )
-                            }
-                            id={anchor(index)}
+                            unit={single}
+                            reference={withTranslation(
+                                source ?? title,
+                                translation,
+                            )}
                         />
-                    ))
+                    ) : (
+                        <ResultTabs
+                            label="Each card"
+                            items={units}
+                            className="space-y-4"
+                            tab={(unit, index) => (
+                                <UnitTab
+                                    unit={unit}
+                                    name={`Card ${index + 1}`}
+                                />
+                            )}
+                            panel={(unit, index) => (
+                                <CardResult
+                                    unit={unit}
+                                    reference={`Card ${index + 1} of ${units.length}`}
+                                    several
+                                />
+                            )}
+                        />
+                    )
                 ) : (
                     <TextResult
                         units={units}
@@ -172,12 +217,9 @@ export default function Results({
                     />
                 )}
 
-                <Actions
-                    next={next}
-                    again={again}
-                    back={back}
-                    remaining={remaining}
-                />
+                <Button asChild variant="ghost" className="-ml-3">
+                    <Link href={back.url}>Back to {back.label}</Link>
+                </Button>
 
                 {is_esv && <EsvNotice />}
             </div>
@@ -206,94 +248,169 @@ function ScoreStamp({ score, passed }: { score: number; passed: boolean }) {
     );
 }
 
-// Every verse or card at a glance, each linking to its marks.
-function Strip({
-    units,
-    cards,
+// What's next, right under the score: today's next item, the same again, or
+// learning it again after a miss.
+function Actions({
+    next,
+    again,
+    remaining,
+    learnAgain,
 }: {
-    units: Array<UnitResult & { skipped: boolean }>;
-    cards: boolean;
+    next: Next | null;
+    again: { units: number[] };
+    remaining: number;
+    learnAgain: boolean;
 }) {
+    const done = next === null && remaining === 0;
+
     return (
-        <nav aria-label={cards ? 'Each card' : 'Each verse'}>
-            <ol className="flex flex-wrap gap-1.5">
-                {units.map((unit, index) => (
-                    <li key={unit.attempt_id}>
-                        <a
-                            href={`#${anchor(index)}`}
-                            title={unit.summary ?? undefined}
-                            className={cn(
-                                'flex min-w-14 flex-col items-center rounded-sm border bg-card px-2 py-1.5 transition-colors hover:bg-accent',
-                                unit.grade === 'again' &&
-                                    'border-word-wrong/60',
-                            )}
-                        >
-                            <span className="text-xs text-muted-foreground">
-                                {cards ? index + 1 : short(unit.label)}
-                            </span>
-                            <span
-                                className={cn(
-                                    'font-pencil text-lg leading-tight tabular-nums',
-                                    unit.grade === 'again'
-                                        ? 'text-word-wrong'
-                                        : 'text-grade-easy',
-                                )}
+        <div className="space-y-3">
+            {done && (
+                <p className="font-medium text-grade-easy">
+                    That’s everything for today.
+                </p>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+                {next ? (
+                    <Button asChild>
+                        {next.kind === 'learn' ? (
+                            <Link
+                                href={learn({
+                                    query: { units: next.query.units },
+                                })}
                             >
-                                {unit.skipped ? '—' : unit.score}
-                            </span>
-                            <span className="sr-only">
-                                {unit.skipped
-                                    ? 'skipped'
-                                    : `${unit.score}%, ${unit.grade}`}
-                            </span>
-                        </a>
-                    </li>
-                ))}
-            </ol>
-        </nav>
+                                Next: learn {next.title}
+                            </Link>
+                        ) : (
+                            <Link
+                                href={recite({
+                                    query: { ...next.query, start: 1 },
+                                })}
+                            >
+                                Next: {next.title}
+                            </Link>
+                        )}
+                    </Button>
+                ) : (
+                    <Button asChild>
+                        <Link href={dashboard()}>Back to today</Link>
+                    </Button>
+                )}
+                <Button asChild variant="outline">
+                    <Link href={recite({ query: again })}>Recite again</Link>
+                </Button>
+                {learnAgain && (
+                    <Button asChild variant="ghost">
+                        <Link href={learn({ query: again })}>
+                            Learn it again
+                        </Link>
+                    </Button>
+                )}
+                {next && (
+                    <Button asChild variant="ghost">
+                        <Link href={dashboard()}>Back to today</Link>
+                    </Button>
+                )}
+                {remaining > 0 && (
+                    <span className="text-sm text-muted-foreground">
+                        {remaining} left for today
+                    </span>
+                )}
+            </div>
+        </div>
     );
 }
 
-// Verses, or lines of a creed, read as one text on one card, numbered.
+// A tab for one verse or card: its name and its score in pencil.
+function UnitTab({ unit, name }: { unit: Result; name: string }) {
+    return (
+        <>
+            <span>{name}</span>
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'font-pencil text-lg leading-none font-normal tabular-nums',
+                    unit.grade === 'again'
+                        ? 'text-word-wrong'
+                        : 'text-grade-easy',
+                )}
+            >
+                {unit.skipped ? '—' : unit.score}
+            </span>
+            <span className="sr-only">
+                {unit.skipped
+                    ? ', not answered'
+                    : `, ${unit.score}%, ${unit.grade}`}
+            </span>
+        </>
+    );
+}
+
+// Verses, or lines of a creed, read as one text on one card, numbered. Each
+// verse's notes are a tab below it.
 function TextResult({
     units,
     reference,
 }: {
-    units: Array<UnitResult & { skipped: boolean }>;
+    units: Result[];
     reference: string;
 }) {
     const several = units.length > 1;
-    const placed = units.map((unit) =>
-        unit.text === null ? null : toMarks(unit.text, unit.notes, unit.hinted),
-    );
+    const notes = units.flatMap((unit) => unit.notes);
     const said = units
         .map((unit) => unit.said)
         .filter(Boolean)
         .join(' ');
 
     return (
-        <section className="space-y-6">
+        <section className="space-y-4">
+            <MarkKey
+                notes={notes}
+                hinted={units.flatMap((unit) => unit.hinted)}
+            />
             <IndexCard
                 reference={reference}
                 marked
                 footer={
-                    <div className="w-full font-sans text-base text-foreground">
-                        <WhatYouSaid
-                            said={said}
-                            notes={units.flatMap((unit) => unit.notes)}
-                        />
+                    <div className="w-full space-y-3 font-sans text-base text-foreground">
+                        <WhatYouSaid said={said} notes={notes} />
+                        {several ? (
+                            <ResultTabs
+                                label={
+                                    units.every((unit) => isVerse(unit.label))
+                                        ? 'Each verse'
+                                        : 'Each part'
+                                }
+                                items={units}
+                                className="space-y-3 border-t pt-3"
+                                panelClassName="space-y-3"
+                                tab={(unit, index) => (
+                                    <UnitTab
+                                        unit={unit}
+                                        name={partName(unit.label, index)}
+                                    />
+                                )}
+                                panel={(unit) => (
+                                    <>
+                                        <UnitSchedule unit={unit} />
+                                        <Feedback unit={unit} />
+                                    </>
+                                )}
+                            />
+                        ) : (
+                            <Feedback unit={units[0]} />
+                        )}
                     </div>
                 }
             >
-                {units.map((unit, index) => {
-                    const marks = placed[index];
+                {units.map((unit) => {
+                    const marks =
+                        unit.text === null
+                            ? null
+                            : toMarks(unit.text, unit.notes, unit.hinted);
 
                     return (
-                        <span
-                            key={unit.attempt_id}
-                            id={anchor(index)}
-                            className="scroll-mt-24"
-                        >
+                        <span key={unit.attempt_id}>
                             {several && (
                                 <sup className="mr-1 font-sans text-xs font-semibold text-muted-foreground">
                                     {short(unit.label)}
@@ -311,72 +428,37 @@ function TextResult({
                     );
                 })}
             </IndexCard>
-
-            <div className="space-y-5">
-                {units.map((unit) => {
-                    if (unit.notes.length === 0) {
-                        return null;
-                    }
-
-                    return (
-                        <div key={unit.attempt_id} className="space-y-1">
-                            {several && (
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                                    <h2 className="font-semibold">
-                                        {unit.label}
-                                    </h2>
-                                    <span className="text-sm text-muted-foreground tabular-nums">
-                                        {unit.skipped
-                                            ? 'Skipped'
-                                            : `${unit.score}%`}
-                                    </span>
-                                </div>
-                            )}
-                            {several && unit.summary && (
-                                <MarginNote
-                                    passed={unit.grade !== 'again'}
-                                    className="text-lg"
-                                >
-                                    {unit.summary}
-                                </MarginNote>
-                            )}
-                            <Notes notes={unit.notes} />
-                        </div>
-                    );
-                })}
-            </div>
         </section>
     );
 }
 
+// One card, marked, with everything about it inside: its grade and when it's
+// back, the margin note, what was said, and the notes.
 function CardResult({
     unit,
     reference,
-    id,
+    several = false,
 }: {
-    unit: UnitResult & { skipped: boolean };
+    unit: Result;
     reference: string;
-    id: string;
+    /** One of several cards, so its own grade and schedule are shown. */
+    several?: boolean;
 }) {
     const placed =
         unit.text === null ? null : toMarks(unit.text, unit.notes, unit.hinted);
-    const passed = unit.grade !== 'again';
 
     return (
-        <div id={id} className="scroll-mt-24 space-y-2">
+        <div className="space-y-4">
+            <MarkKey notes={unit.notes} hinted={unit.hinted} />
             <IndexCard
                 reference={reference}
                 prompt={unit.prompt && <h2>{unit.prompt}</h2>}
                 score={unit.skipped ? undefined : `${unit.score}%`}
-                passed={passed}
+                passed={unit.grade !== 'again'}
                 marked
                 footer={
                     <div className="w-full space-y-3 font-sans text-base text-foreground">
-                        {unit.summary && (
-                            <MarginNote passed={passed} className="text-lg">
-                                {unit.summary}
-                            </MarginNote>
-                        )}
+                        {several && <UnitSchedule unit={unit} />}
                         {unit.skipped ? (
                             <p className="text-sm text-muted-foreground">
                                 You didn’t answer this card.
@@ -384,7 +466,7 @@ function CardResult({
                         ) : (
                             <WhatYouSaid said={unit.said} notes={unit.notes} />
                         )}
-                        <Notes notes={unit.notes} />
+                        <Feedback unit={unit} />
                     </div>
                 }
             >
@@ -401,56 +483,136 @@ function CardResult({
     );
 }
 
-function Actions({
-    next,
-    again,
-    back,
-    remaining,
-}: {
-    next: Next | null;
-    again: { units: number[] };
-    back: { label: string; url: string };
-    remaining: number;
-}) {
+// One verse or card's grade, when it's back, and Claude's note on it.
+function UnitSchedule({ unit }: { unit: Result }) {
+    const line = scheduleLine(unit);
+
     return (
-        <div className="flex flex-wrap items-center gap-3">
-            {next && (
-                <Button asChild>
-                    <Link href={recite({ query: { ...next.query, start: 1 } })}>
-                        Next: {next.title}
-                    </Link>
-                </Button>
+        <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <GradeBadge grade={unit.grade} />
+                {line && <span>{line}</span>}
+            </div>
+            {unit.summary && (
+                <MarginNote passed={unit.grade !== 'again'} className="text-lg">
+                    {unit.summary}
+                </MarginNote>
             )}
-            <Button asChild variant={next ? 'outline' : 'default'}>
-                <Link href={recite({ query: again })}>Recite again</Link>
-            </Button>
-            <Button asChild variant="ghost">
-                <Link href={next ? dashboard() : back.url}>
-                    {next ? 'Back to today' : back.label}
-                </Link>
-            </Button>
-            {remaining > 0 && (
-                <span className="text-sm text-muted-foreground">
-                    {remaining} still due today
-                </span>
-            )}
-        </div>
+        </>
     );
 }
 
-function nextReview(units: UnitResult[]) {
-    const dates = units
-        .map((unit) => unit.next_due_on)
-        .filter((date): date is string => date !== null)
-        .sort();
-
-    if (dates.length === 0) {
-        return 'Not scheduled';
+// The notes on a verse or card, or a word that it was all there.
+function Feedback({ unit }: { unit: Result }) {
+    if (unit.notes.length > 0) {
+        return <Notes notes={unit.notes} />;
     }
 
-    return dates[0] === dates[dates.length - 1]
-        ? `Next review ${formatDate(dates[0])}`
-        : `Next reviews from ${formatDate(dates[0])}`;
+    if (unit.skipped || unit.grade === 'again') {
+        return null;
+    }
+
+    const hints = unit.hinted.length;
+
+    return (
+        <p className="border-t pt-3 text-sm font-medium text-grade-easy">
+            {hints === 0
+                ? 'Every word right.'
+                : `Every word right, with ${hints} ${hints === 1 ? 'hint' : 'hints'}.`}
+        </p>
+    );
+}
+
+// "Back tomorrow", "Back in 3 weeks".
+function backIn(days: number) {
+    if (days <= 0) {
+        return 'Back today';
+    }
+
+    return days === 1 ? 'Back tomorrow' : `Back in ${spanOfDays(days)}`;
+}
+
+function daysUntilDue(unit: UnitResult) {
+    return unit.next_due_on === null
+        ? null
+        : daysBetween(practiceToday(), unit.next_due_on);
+}
+
+/**
+ * What this recitation did to a verse or card's schedule (§3.2): "Back in 19
+ * days · was 8 days", "Back tomorrow, so it sticks" after a miss, or nothing
+ * changed for a second recitation the same day.
+ */
+function scheduleLine(unit: UnitResult): string | null {
+    if (!unit.counted) {
+        const days = daysUntilDue(unit) ?? unit.interval_after;
+
+        if (days === null) {
+            return 'Practice only: the schedule didn’t change';
+        }
+
+        return days <= 0
+            ? 'Practice only: still due today'
+            : `Practice only: still ${backIn(days).toLowerCase()}`;
+    }
+
+    const after = unit.interval_after ?? daysUntilDue(unit);
+
+    if (after === null) {
+        return null;
+    }
+
+    if (unit.grade === 'again') {
+        return `${backIn(after)}, so it sticks`;
+    }
+
+    return unit.interval_before === null
+        ? backIn(after)
+        : `${backIn(after)} · was ${spanOfDays(unit.interval_before)}`;
+}
+
+/** For several verses or cards: "Back in 1 day to 3 weeks". */
+function scheduleSummary(units: UnitResult[]): string | null {
+    const counted = units.filter((unit) => unit.counted);
+
+    if (counted.length === 0) {
+        return units.length > 0
+            ? 'Practice only: the schedule didn’t change'
+            : null;
+    }
+
+    const days = counted
+        .map((unit) => unit.interval_after ?? daysUntilDue(unit))
+        .filter((day): day is number => day !== null)
+        .map((day) => Math.max(1, day));
+
+    if (days.length === 0) {
+        return null;
+    }
+
+    const soonest = Math.min(...days);
+    const latest = Math.max(...days);
+
+    if (counted.every((unit) => unit.grade === 'again')) {
+        return `${backIn(soonest)}, so it sticks`;
+    }
+
+    if (spanOfDays(soonest) === spanOfDays(latest)) {
+        return backIn(latest);
+    }
+
+    return `Back in ${spanOfDays(soonest)} to ${spanOfDays(latest)}`;
+}
+
+function isVerse(label: string) {
+    return /\d+:\d+\s*$/.test(label);
+}
+
+// "Verse 4" for "Psalm 23:4"; "Card 3" for "Apostles’ Creed, card 3".
+function partName(label: string, index: number) {
+    const number = /(\d+)\s*$/.exec(label)?.[1] ?? String(index + 1);
+
+    return isVerse(label) ? `Verse ${number}` : `Card ${number}`;
 }
 
 // "Psalm 23:4" → "4"; "Questions 1–10, card 3" → "3".
@@ -458,8 +620,4 @@ function short(label: string) {
     const match = /(\d+)\s*$/.exec(label);
 
     return match ? match[1] : label;
-}
-
-function anchor(index: number) {
-    return `part-${index + 1}`;
 }

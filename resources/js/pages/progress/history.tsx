@@ -2,6 +2,8 @@ import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
+import { ProgressGaps } from '@/components/progress-gaps';
+import type { Gap } from '@/components/progress-gaps';
 import { ResultWords } from '@/components/recitation-words';
 import {
     MarginNote,
@@ -20,13 +22,14 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatDate, formatDay } from '@/lib/dates';
+import { formatDate, formatDay, spanOfDays } from '@/lib/dates';
 import { toMarks } from '@/lib/marks';
 import type { UnitResult } from '@/pages/recitations/results';
 import { index } from '@/routes/progress';
 import { create as recite } from '@/routes/recitations';
 
-type Attempt = UnitResult;
+// Whether it moved the schedule: a second recitation the same day doesn't.
+type Attempt = UnitResult & { counted: boolean };
 
 type TroubleWord = { word: string; attempts: number; said: string | null };
 
@@ -42,6 +45,8 @@ export default function History({
     unit_id,
     attempts,
     trouble_words,
+    gaps,
+    next_due_in,
 }: {
     label: string;
     prompt: string | null;
@@ -52,6 +57,9 @@ export default function History({
     unit_id: number;
     attempts: Attempt[];
     trouble_words: TroubleWord[];
+    gaps: Gap[];
+    /** Days from today until it's due; 0 if it's due or overdue. */
+    next_due_in: number | null;
 }) {
     return (
         <>
@@ -73,15 +81,22 @@ export default function History({
                         <p className="mt-1 text-muted-foreground">{prompt}</p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                        <p className="font-reference text-sm text-muted-foreground">
-                            {[
-                                translation,
-                                next_due_on
-                                    ? `next due ${formatDate(next_due_on)}`
-                                    : 'not scheduled yet',
-                            ]
-                                .filter(Boolean)
-                                .join(' · ')}
+                        <p className="text-sm text-muted-foreground">
+                            {translation && (
+                                <>
+                                    <span className="font-reference">
+                                        {translation}
+                                    </span>
+                                    {' · '}
+                                </>
+                            )}
+                            {next_due_on !== null && next_due_in !== null ? (
+                                <span title={formatDate(next_due_on)}>
+                                    {backIn(next_due_in)}
+                                </span>
+                            ) : (
+                                'not scheduled yet'
+                            )}
                         </p>
                         {archived ? (
                             <span className="text-sm text-muted-foreground">
@@ -100,6 +115,37 @@ export default function History({
                         )}
                     </div>
                 </div>
+
+                {next_due_on !== null &&
+                    next_due_in !== null &&
+                    (gaps.length > 0 ? (
+                        <section aria-labelledby="gaps-title">
+                            <h2 id="gaps-title" className="mb-2 font-semibold">
+                                Gaps between reviews
+                            </h2>
+                            <ProgressGaps
+                                gaps={gaps}
+                                nextDueIn={next_due_in}
+                                nextDueOn={next_due_on}
+                            />
+                        </section>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            Next review:{' '}
+                            <span
+                                className="text-foreground"
+                                title={formatDate(next_due_on)}
+                            >
+                                {next_due_in === 0
+                                    ? 'Today'
+                                    : next_due_in === 1
+                                      ? 'Tomorrow'
+                                      : `In ${spanOfDays(next_due_in)}`}
+                            </span>
+                            . The gaps between reviews show here once it has
+                            come back.
+                        </p>
+                    ))}
 
                 {attempts.length > 0 && (
                     <section>
@@ -158,6 +204,15 @@ export default function History({
     );
 }
 
+/** "due today", "back tomorrow", "back in 3 weeks" */
+function backIn(days: number) {
+    if (days <= 0) {
+        return 'due today';
+    }
+
+    return days === 1 ? 'back tomorrow' : `back in ${spanOfDays(days)}`;
+}
+
 function AttemptRow({ attempt }: { attempt: Attempt }) {
     const placed =
         attempt.text === null
@@ -171,7 +226,9 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                 <CollapsibleTrigger className="group flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-accent">
                     <span className="flex min-w-0 items-center gap-2">
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
-                        <span>{formatDay(attempt.practiced_on)}</span>
+                        <span className="whitespace-nowrap">
+                            {formatDay(attempt.practiced_on)}
+                        </span>
                         {attempt.summary && (
                             <span className="truncate text-sm text-muted-foreground">
                                 {attempt.summary}
@@ -179,6 +236,17 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                         )}
                     </span>
                     <span className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
+                        {!attempt.counted && (
+                            <span
+                                title="Recited again the same day, so it didn’t move the schedule."
+                                className="rounded-sm border border-dashed px-1.5 py-0.5 text-xs"
+                            >
+                                Practice
+                                <span className="sr-only">
+                                    , didn’t move the schedule
+                                </span>
+                            </span>
+                        )}
                         {attempt.score}%
                         <GradeBadge grade={attempt.grade} />
                     </span>

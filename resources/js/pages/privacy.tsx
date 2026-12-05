@@ -18,6 +18,12 @@ const sections = [
         ],
     },
     {
+        title: 'Finding verses',
+        body: [
+            'If you type what you’re looking for instead of a reference, such as “verses about the armor of God”, those words are sent to Claude, which suggests passages. Nothing else about you is sent with them.',
+        ],
+    },
+    {
         title: 'What happens to recordings',
         body: [
             'Tefillin doesn’t keep your recordings. They’re used to get the text, then dropped.',

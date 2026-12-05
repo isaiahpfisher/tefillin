@@ -1,0 +1,4 @@
+node_modules
+raycast-env.d.ts
+# Built from recorder/Recorder.swift by `npm run recorder`.
+assets/tefillin-recorder

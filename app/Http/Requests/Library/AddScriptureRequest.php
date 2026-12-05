@@ -18,6 +18,8 @@ class AddScriptureRequest extends FormRequest
         return [
             'references' => ['required', 'string', 'max:1000'],
             'translation_id' => ['required', 'integer', Translation::choiceRule()],
+            // "learn" after adding goes straight into learning it once it's added.
+            'after' => ['nullable', 'in:learn'],
         ];
     }
 

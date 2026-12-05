@@ -1,11 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
-import { ArrowRight, Check, ChevronDown, Flame } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, ChevronDown } from 'lucide-react';
+import { useState } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
-import { GradeBadge } from '@/components/grade-badge';
-import type { Grade } from '@/components/grade-badge';
 import Heading from '@/components/heading';
 import { MemoryBar, progressText } from '@/components/memory-bar';
+import { ProgressMilestones } from '@/components/progress-milestones';
+import type { Milestone } from '@/components/progress-milestones';
+import { ProgressPractice } from '@/components/progress-practice';
+import type { CalendarDay, DueDay } from '@/components/progress-practice';
 import { Button } from '@/components/ui/button';
 import {
     Tooltip,
@@ -13,30 +15,29 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useCountUp } from '@/hooks/use-count-up';
-import { formatDate, formatDay } from '@/lib/dates';
+import { formatDate } from '@/lib/dates';
 import { cn, withTranslation } from '@/lib/utils';
-import { add } from '@/routes/library';
+import { dashboard } from '@/routes';
 import { unit as unitHistory } from '@/routes/history';
-
-type CalendarDay = { date: string; count: number | null };
+import { add } from '@/routes/library';
 
 const BOX_ROWS = 8;
 
+// The data says "learning", FSRS's word. On screen it's "practicing", since
+// learning is the Learn mode.
 type CellState = 'new' | 'learning' | 'memorized';
+
+const STATE_LABELS: Record<CellState, string> = {
+    memorized: 'Memorized',
+    learning: 'Practicing',
+    new: 'New',
+};
 
 type BoxGroup = {
     label: string;
     detail: string;
     url: string;
     cells: CellState[];
-};
-
-type Milestone = {
-    key: string;
-    title: string;
-    detail: string;
-    current: number;
-    target: number;
 };
 
 type WeekScore = { week: string; average: number | null; count: number };
@@ -57,27 +58,18 @@ type Trouble = {
     attempts: number;
 };
 
-type RecentAttempt = {
-    id: number;
-    item_id: number;
-    label: string;
-    practiced_on: string;
-    accuracy: number;
-    grade: Grade;
-};
-
 type Props = {
     memorized: number;
     learning: number;
     new: number;
     total_units: number;
     words: number;
+    recitations: number;
     streak: number;
     longest_streak: number;
     threshold: number;
-    week: { date: string; count: number }[];
+    week: DueDay[];
     calendar: CalendarDay[];
-    recent: RecentAttempt[];
     box: BoxGroup[];
     milestones: Milestone[];
     weekly_scores: WeekScore[];
@@ -86,72 +78,71 @@ type Props = {
 };
 
 export default function Progress(props: Props) {
-    const { calendar, streak, trouble } = props;
-    const practicedToday =
-        (calendar.findLast((day) => day.count !== null)?.count ?? 0) > 0;
+    const { trouble, threshold } = props;
+    const started = props.total_units > 0 && props.recitations > 0;
 
     return (
         <>
             <Head title="Progress" />
 
             <div className="w-full space-y-10 p-4 sm:p-6">
-                <Heading
-                    title="Progress"
-                    description={streakMessage(streak, practicedToday)}
-                />
-
-                <Hero {...props} />
-
-                <div className="grid gap-4 md:grid-cols-2">
-                    <Streak
-                        streak={streak}
-                        longest={props.longest_streak}
-                        days={calendar.filter((day) => day.count !== null)}
-                    />
-                    <ComingUp days={props.week} />
+                <div>
+                    <Heading title="Progress" />
+                    <Hero {...props} />
                 </div>
 
-                <Milestones milestones={props.milestones} />
+                {started ? (
+                    <>
+                        <ProgressPractice
+                            streak={props.streak}
+                            longest={props.longest_streak}
+                            week={props.week}
+                            calendar={props.calendar}
+                        />
 
-                <MemoryBox groups={props.box} />
+                        <MemoryBox groups={props.box} />
 
-                <div className="grid gap-4 md:grid-cols-2">
-                    <Scores
-                        weeks={props.weekly_scores}
-                        threshold={props.threshold}
-                    />
-                    <Changes
-                        improved={props.improved}
-                        trouble={trouble}
-                        threshold={props.threshold}
-                    />
-                </div>
+                        <div className="grid gap-4 md:grid-cols-2">
+                            <WordsToWatch trouble={trouble} />
+                            <Scores
+                                weeks={props.weekly_scores}
+                                improved={props.improved}
+                                threshold={threshold}
+                            />
+                        </div>
 
-                <section className="space-y-3">
-                    <h2 className="font-display text-2xl">Practice</h2>
-                    <PracticeCalendar days={calendar} />
-                </section>
+                        <ProgressMilestones milestones={props.milestones} />
 
-                <Recent attempts={props.recent} threshold={props.threshold} />
-
-                {trouble.some((word) => word.translation === 'ESV') && (
-                    <EsvNotice />
+                        {trouble.some((word) => word.translation === 'ESV') && (
+                            <EsvNotice />
+                        )}
+                    </>
+                ) : (
+                    <NothingYet hasLibrary={props.total_units > 0} />
                 )}
             </div>
         </>
     );
 }
 
-function streakMessage(streak: number, practicedToday: boolean) {
-    if (practicedToday) {
-        return streak > 1
-            ? `You’ve practiced today. That’s ${streak} days running.`
-            : 'You’ve practiced today.';
-    }
-
-    return streak > 0
-        ? `Recite something today to make it ${streak + 1} days running.`
-        : 'Recite something today to start a streak.';
+// A new account gets one next step, not a page of zeros.
+function NothingYet({ hasLibrary }: { hasLibrary: boolean }) {
+    return (
+        <div className="rounded-lg border border-dashed p-6 text-center">
+            <p className="text-muted-foreground">
+                {hasLibrary
+                    ? 'Recite a verse or card to start. Your streak, your memory box, and the words to watch will show here.'
+                    : 'Add a chapter or a text, then recite it. Your streak, your memory box, and the words to watch will show here.'}
+            </p>
+            <Button asChild className="mt-4">
+                {hasLibrary ? (
+                    <Link href={dashboard()}>Go to Today</Link>
+                ) : (
+                    <Link href={add()}>Add to your library</Link>
+                )}
+            </Button>
+        </div>
+    );
 }
 
 // The number that matters most: how much is memorized.
@@ -185,29 +176,33 @@ function Hero({ words, memorized, learning, new: fresh, total_units }: Props) {
                 <MemoryBar progress={progress} className="mt-5 h-2.5" />
                 <p className="mt-2 text-sm text-muted-foreground">
                     {total_units === 0
-                        ? 'Add a verse or a text to start.'
-                        : `${progressText(progress)}, of ${total_units} in your library`}
+                        ? 'Nothing in your library yet.'
+                        : `${progressText(progress)}, of ${total_units} ${total_units === 1 ? 'verse or card' : 'verses and cards'} in your library`}
                 </p>
             </div>
 
-            <dl className="grid grid-cols-3 gap-4 text-sm sm:grid-cols-1 sm:gap-2">
-                {(
-                    [
-                        ['memorized', memorized, 'Memorized'],
-                        ['learning', learning, 'Learning'],
-                        ['new', fresh, 'New'],
-                    ] as const
-                ).map(([state, count, label]) => (
-                    <div
-                        key={state}
-                        className="flex items-center gap-2 sm:justify-end"
-                    >
-                        <Cell state={state} />
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="font-semibold">{count}</dd>
-                    </div>
-                ))}
-            </dl>
+            {total_units > 0 && (
+                <dl className="grid grid-cols-3 gap-4 text-sm sm:grid-cols-1 sm:gap-2">
+                    {(
+                        [
+                            ['memorized', memorized],
+                            ['learning', learning],
+                            ['new', fresh],
+                        ] as const
+                    ).map(([state, count]) => (
+                        <div
+                            key={state}
+                            className="flex items-center gap-2 sm:justify-end"
+                        >
+                            <Cell state={state} />
+                            <dt className="text-muted-foreground">
+                                {STATE_LABELS[state]}
+                            </dt>
+                            <dd className="font-semibold">{count}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
         </section>
     );
 }
@@ -232,232 +227,6 @@ function Cell({ state }: { state: CellState }) {
     );
 }
 
-function Streak({
-    streak,
-    longest,
-    days,
-}: {
-    streak: number;
-    longest: number;
-    days: CalendarDay[];
-}) {
-    const lastWeek = days.slice(-7);
-
-    return (
-        <section className="rounded-lg border bg-card p-5">
-            <h2 className="text-sm text-muted-foreground">Streak</h2>
-            <p className="mt-1 flex items-center gap-2">
-                <Flame
-                    aria-hidden="true"
-                    className={cn(
-                        'size-8',
-                        streak > 0
-                            ? 'fill-word-wrong/15 text-word-wrong'
-                            : 'text-muted-foreground',
-                    )}
-                />
-                <span className="text-4xl leading-none font-semibold">
-                    {streak}
-                </span>
-                <span className="text-muted-foreground">
-                    {streak === 1 ? 'day' : 'days'} running
-                </span>
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-                {streak > 1 && streak >= longest
-                    ? 'Your longest yet.'
-                    : `Longest: ${longest} ${longest === 1 ? 'day' : 'days'}`}
-            </p>
-
-            <ol className="mt-5 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
-                {lastWeek.map((day, index) => {
-                    const practiced = (day.count ?? 0) > 0;
-                    const isToday = index === lastWeek.length - 1;
-
-                    return (
-                        <li
-                            key={day.date}
-                            className="flex flex-col items-center gap-1.5"
-                        >
-                            <span
-                                className={cn(
-                                    'flex size-8 items-center justify-center rounded-full',
-                                    practiced
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'border border-dashed border-muted-foreground/50',
-                                    isToday &&
-                                        'ring-2 ring-ring ring-offset-2 ring-offset-card',
-                                )}
-                            >
-                                {practiced && (
-                                    <Check
-                                        aria-hidden="true"
-                                        className="size-4"
-                                    />
-                                )}
-                            </span>
-                            <span className={cn(isToday && 'text-foreground')}>
-                                {isToday ? 'Today' : weekday(day.date)}
-                            </span>
-                            <span className="sr-only">
-                                {practiced ? 'practiced' : 'no practice'}
-                            </span>
-                        </li>
-                    );
-                })}
-            </ol>
-        </section>
-    );
-}
-
-function weekday(date: string) {
-    return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
-        weekday: 'short',
-    });
-}
-
-// Reviews due over the next week, as one bar a day.
-function ComingUp({ days }: { days: { date: string; count: number }[] }) {
-    const most = Math.max(1, ...days.map((day) => day.count));
-    const total = days.reduce((sum, day) => sum + day.count, 0);
-
-    return (
-        <section className="flex flex-col rounded-lg border bg-card p-5">
-            <h2 className="text-sm text-muted-foreground">Coming up</h2>
-            <p className="mt-1">
-                <span className="text-4xl leading-none font-semibold">
-                    {total}
-                </span>{' '}
-                <span className="text-muted-foreground">
-                    {total === 1 ? 'review' : 'reviews'} this week
-                </span>
-            </p>
-
-            <ol className="mt-auto grid h-32 grid-cols-7 items-end gap-2 pt-4 text-center text-xs text-muted-foreground">
-                {days.map((day, index) => (
-                    <li
-                        key={day.date}
-                        className="flex h-full flex-col justify-end gap-1"
-                    >
-                        <span className="text-foreground">
-                            {day.count > 0 ? day.count : ''}
-                        </span>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="flex h-16 items-end">
-                                    <span
-                                        className={cn(
-                                            'rise block w-full rounded-t-[4px]',
-                                            day.count > 0
-                                                ? 'bg-primary'
-                                                : 'h-px bg-border',
-                                        )}
-                                        style={
-                                            day.count > 0
-                                                ? {
-                                                      height: `${Math.max((day.count / most) * 100, 6)}%`,
-                                                      animationDelay: `${index * 40}ms`,
-                                                  }
-                                                : undefined
-                                        }
-                                    />
-                                </span>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                {formatDay(day.date)}: {day.count}{' '}
-                                {day.count === 1 ? 'review' : 'reviews'}
-                            </TooltipContent>
-                        </Tooltip>
-                        <span className={cn(index === 0 && 'text-foreground')}>
-                            {index === 0 ? 'Today' : weekday(day.date)}
-                        </span>
-                    </li>
-                ))}
-            </ol>
-        </section>
-    );
-}
-
-function Milestones({ milestones }: { milestones: Milestone[] }) {
-    const earned = milestones.filter(
-        (milestone) => milestone.current >= milestone.target,
-    );
-    const next = milestones.find(
-        (milestone) => milestone.current < milestone.target,
-    );
-
-    return (
-        <section className="space-y-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-2xl">Milestones</h2>
-                <p className="text-sm text-muted-foreground">
-                    {earned.length} of {milestones.length} earned
-                </p>
-            </div>
-
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {milestones.map((milestone, index) =>
-                    milestone.current >= milestone.target ? (
-                        <li
-                            key={milestone.key}
-                            className="stamp-in rounded-lg border-2 border-grade-easy/70 p-4"
-                            style={{
-                                rotate: `${[-1.5, 1, -0.5][index % 3]}deg`,
-                                animationDelay: `${earned.indexOf(milestone) * 70}ms`,
-                            }}
-                        >
-                            <p className="flex items-center gap-2 text-sm font-bold tracking-[0.12em] text-grade-easy uppercase">
-                                <Check aria-hidden="true" className="size-4" />
-                                {milestone.title}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                {milestone.detail}
-                                <span className="sr-only"> (earned)</span>
-                            </p>
-                        </li>
-                    ) : (
-                        <li
-                            key={milestone.key}
-                            className={cn(
-                                'rounded-lg border border-dashed p-4',
-                                milestone === next &&
-                                    'border-solid border-primary/50 bg-card',
-                            )}
-                        >
-                            <p className="flex items-baseline justify-between gap-2 font-semibold">
-                                {milestone.title}
-                                {milestone === next && (
-                                    <span className="text-xs font-medium text-primary">
-                                        Next up
-                                    </span>
-                                )}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                {milestone.detail}
-                            </p>
-                            <div
-                                aria-hidden="true"
-                                className="mt-3 h-1.5 overflow-hidden rounded-sm bg-muted"
-                            >
-                                <div
-                                    className="score-fill h-full bg-primary"
-                                    style={{
-                                        width: `${(milestone.current / milestone.target) * 100}%`,
-                                    }}
-                                />
-                            </div>
-                            <p className="mt-1.5 text-xs text-muted-foreground">
-                                {milestone.current.toLocaleString()} of{' '}
-                                {milestone.target.toLocaleString()}
-                            </p>
-                        </li>
-                    ),
-                )}
-            </ul>
-        </section>
-    );
-}
-
 // Every chapter and text, one square per verse or card, in order. What's
 // been started comes first; a long list of untouched chapters waits behind a
 // button.
@@ -472,10 +241,12 @@ function MemoryBox({ groups }: { groups: BoxGroup[] }) {
     const shown = showAll ? sorted : sorted.slice(0, BOX_ROWS);
 
     return (
-        <section className="space-y-4">
+        <section aria-labelledby="box-title" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
                 <div>
-                    <h2 className="font-display text-2xl">Your memory box</h2>
+                    <h2 id="box-title" className="font-display text-2xl">
+                        Your memory box
+                    </h2>
                     <p className="text-sm text-muted-foreground">
                         Every verse and card in your library, one square each.
                     </p>
@@ -488,76 +259,64 @@ function MemoryBox({ groups }: { groups: BoxGroup[] }) {
                         (state) => (
                             <span
                                 key={state}
-                                className="flex items-center gap-1.5 capitalize"
+                                className="flex items-center gap-1.5"
                             >
                                 <Cell state={state} />
-                                {state}
+                                {STATE_LABELS[state]}
                             </span>
                         ),
                     )}
                 </p>
             </div>
 
-            {groups.length === 0 ? (
-                <div className="rounded-lg border border-dashed p-6 text-center">
-                    <p className="text-muted-foreground">
-                        Your box is empty. Add a chapter or a creed to start
-                        filling it.
-                    </p>
-                    <Button asChild variant="outline" className="mt-3">
-                        <Link href={add()}>Add to your library</Link>
-                    </Button>
-                </div>
-            ) : (
-                <ul className="divide-y rounded-lg border bg-card">
-                    {shown.map((group) => {
-                        const memorized = group.cells.filter(
-                            (cell) => cell === 'memorized',
-                        ).length;
-                        const learning = group.cells.filter(
-                            (cell) => cell === 'learning',
-                        ).length;
-                        const all = memorized === group.cells.length;
+            <ul className="divide-y rounded-lg border bg-card">
+                {shown.map((group) => {
+                    const memorized = group.cells.filter(
+                        (cell) => cell === 'memorized',
+                    ).length;
+                    const practicing = group.cells.filter(
+                        (cell) => cell === 'learning',
+                    ).length;
+                    const all = memorized === group.cells.length;
 
-                        return (
-                            <li key={group.url}>
-                                <Link
-                                    href={group.url}
-                                    className="grid gap-2 px-4 py-3 hover:bg-accent sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4"
+                    return (
+                        <li key={group.url}>
+                            <Link
+                                href={group.url}
+                                className="grid gap-2 px-4 py-3 hover:bg-accent sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4"
+                            >
+                                <span className="min-w-0">
+                                    <span className="flex items-center gap-1.5 font-medium">
+                                        <span className="truncate">
+                                            {group.label}
+                                        </span>
+                                        {all && (
+                                            <Check
+                                                aria-label="all memorized"
+                                                className="size-4 shrink-0 text-grade-easy"
+                                            />
+                                        )}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {group.detail} · {memorized} of{' '}
+                                        {group.cells.length} memorized
+                                        {practicing > 0 &&
+                                            `, ${practicing} practicing`}
+                                    </span>
+                                </span>
+                                <span
+                                    aria-hidden="true"
+                                    className="flex flex-wrap gap-[3px]"
                                 >
-                                    <span className="min-w-0">
-                                        <span className="flex items-center gap-1.5 font-medium">
-                                            <span className="truncate">
-                                                {group.label}
-                                            </span>
-                                            {all && (
-                                                <Check
-                                                    aria-label="all memorized"
-                                                    className="size-4 shrink-0 text-grade-easy"
-                                                />
-                                            )}
-                                        </span>
-                                        <span className="block text-xs text-muted-foreground">
-                                            {group.detail} · {memorized} of{' '}
-                                            {group.cells.length} memorized
-                                            {learning > 0 &&
-                                                `, ${learning} learning`}
-                                        </span>
-                                    </span>
-                                    <span
-                                        aria-hidden="true"
-                                        className="flex flex-wrap gap-[3px]"
-                                    >
-                                        {group.cells.map((cell, index) => (
-                                            <Cell key={index} state={cell} />
-                                        ))}
-                                    </span>
-                                </Link>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+                                    {group.cells.map((cell, index) => (
+                                        <Cell key={index} state={cell} />
+                                    ))}
+                                </span>
+                            </Link>
+                        </li>
+                    );
+                })}
+            </ul>
 
             {sorted.length > BOX_ROWS && (
                 <Button
@@ -582,12 +341,67 @@ function MemoryBox({ groups }: { groups: BoxGroup[] }) {
     );
 }
 
-// The average score each week, against the score needed to pass.
+// The words that keep slipping, across every verse and card.
+function WordsToWatch({ trouble }: { trouble: Trouble[] }) {
+    return (
+        <section
+            aria-labelledby="trouble-title"
+            className="rounded-lg border bg-card p-5"
+        >
+            <h2 id="trouble-title" className="text-sm text-muted-foreground">
+                Words to watch
+            </h2>
+            {trouble.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                    Nothing keeps slipping. Words you miss or change more than
+                    once will show here.
+                </p>
+            ) : (
+                <ul className="mt-2 space-y-1">
+                    {trouble.map((word) => (
+                        <li key={`${word.item_id}-${word.word}`}>
+                            <Link
+                                href={unitHistory(word.item_id)}
+                                className="-mx-2 block rounded-sm px-2 py-1.5 hover:bg-accent"
+                            >
+                                <span className="flex flex-wrap items-baseline gap-x-2">
+                                    <span className="font-scripture text-lg">
+                                        {word.word}
+                                    </span>
+                                    {word.said && (
+                                        <span className="text-sm text-muted-foreground">
+                                            you said{' '}
+                                            <span className="font-pencil text-word-wrong line-through decoration-1">
+                                                {word.said}
+                                            </span>
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                    {withTranslation(
+                                        word.label,
+                                        word.translation,
+                                    )}{' '}
+                                    · {word.attempts} times
+                                </span>
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+// The average score each week, against the score needed to pass, and the
+// verses and cards that have come furthest.
 function Scores({
     weeks,
+    improved,
     threshold,
 }: {
     weeks: WeekScore[];
+    improved: Improved[];
     threshold: number;
 }) {
     const scored = weeks.filter(
@@ -600,13 +414,28 @@ function Scores({
         latest && first && latest !== first
             ? Math.round(latest.average - first.average)
             : 0;
+    const score = (value: number) => (
+        <span
+            className={cn(
+                'font-pencil text-lg leading-none',
+                value >= threshold ? 'text-grade-easy' : 'text-word-wrong',
+            )}
+        >
+            {value}%
+        </span>
+    );
 
     return (
-        <section className="flex flex-col rounded-lg border bg-card p-5">
-            <h2 className="text-sm text-muted-foreground">Your scores</h2>
+        <section
+            aria-labelledby="scores-title"
+            className="flex flex-col rounded-lg border bg-card p-5"
+        >
+            <h2 id="scores-title" className="text-sm text-muted-foreground">
+                Your scores
+            </h2>
             {latest ? (
                 <p className="mt-1">
-                    <span className="text-4xl leading-none font-semibold">
+                    <span className="text-3xl leading-none font-semibold">
                         {Math.round(latest.average)}%
                     </span>{' '}
                     <span className="text-muted-foreground">
@@ -627,11 +456,11 @@ function Scores({
                 </p>
             )}
 
-            <div className="pt-5">
+            <div className="pt-4">
                 <div
                     role="img"
                     aria-label={`Average score by week for the last ${weeks.length} weeks. ${scored.map((week) => `Week of ${formatDate(week.week)}: ${Math.round(week.average)}%`).join('. ')}.`}
-                    className="relative flex h-24 items-end gap-[2px]"
+                    className="relative flex h-20 items-end gap-[2px]"
                 >
                     {weeks.map((week, index) => (
                         <Tooltip key={week.week}>
@@ -639,7 +468,7 @@ function Scores({
                                 <span className="flex h-full flex-1 items-end">
                                     <span
                                         className={cn(
-                                            'rise block w-full rounded-t-[4px]',
+                                            'rise block w-full rounded-t-[3px]',
                                             week.average === null
                                                 ? 'h-px bg-border'
                                                 : 'bg-primary',
@@ -675,43 +504,13 @@ function Scores({
                     <span>This week</span>
                 </p>
             </div>
-        </section>
-    );
-}
 
-// What's getting better, and the words that keep slipping.
-function Changes({
-    improved,
-    trouble,
-    threshold,
-}: {
-    improved: Improved[];
-    trouble: Trouble[];
-    threshold: number;
-}) {
-    const score = (value: number) => (
-        <span
-            className={cn(
-                'font-pencil text-lg leading-none',
-                value >= threshold ? 'text-grade-easy' : 'text-word-wrong',
-            )}
-        >
-            {value}%
-        </span>
-    );
-
-    return (
-        <section className="space-y-5 rounded-lg border bg-card p-5">
-            <div>
-                <h2 className="text-sm text-muted-foreground">
-                    Getting stronger
-                </h2>
-                {improved.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        Recite a verse a few times to see how it improves.
-                    </p>
-                ) : (
-                    <ul className="mt-2 space-y-1">
+            {improved.length > 0 && (
+                <div className="mt-5 border-t pt-4">
+                    <h3 className="text-sm text-muted-foreground">
+                        Getting stronger
+                    </h3>
+                    <ul className="mt-1 space-y-0.5">
                         {improved.map((item) => (
                             <li key={item.item_id}>
                                 <Link
@@ -733,219 +532,8 @@ function Changes({
                             </li>
                         ))}
                     </ul>
-                )}
-            </div>
-
-            <div>
-                <h2 className="text-sm text-muted-foreground">
-                    Words to watch
-                </h2>
-                {trouble.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        Nothing keeps slipping. Words you miss or change more
-                        than once will show here.
-                    </p>
-                ) : (
-                    <ul className="mt-2 space-y-1">
-                        {trouble.map((word) => (
-                            <li key={`${word.item_id}-${word.word}`}>
-                                <Link
-                                    href={unitHistory(word.item_id)}
-                                    className="-mx-2 block rounded-sm px-2 py-1.5 hover:bg-accent"
-                                >
-                                    <span className="flex flex-wrap items-baseline gap-x-2">
-                                        <span className="font-scripture text-lg">
-                                            {word.word}
-                                        </span>
-                                        {word.said && (
-                                            <span className="text-sm text-muted-foreground">
-                                                you said{' '}
-                                                <span className="font-pencil text-word-wrong line-through decoration-1">
-                                                    {word.said}
-                                                </span>
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="block text-xs text-muted-foreground">
-                                        {withTranslation(
-                                            word.label,
-                                            word.translation,
-                                        )}{' '}
-                                        · {word.attempts} times
-                                    </span>
-                                </Link>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </div>
-        </section>
-    );
-}
-
-function Recent({
-    attempts,
-    threshold,
-}: {
-    attempts: RecentAttempt[];
-    threshold: number;
-}) {
-    return (
-        <section className="space-y-3">
-            <h2 className="font-display text-2xl">Recent recitations</h2>
-            {attempts.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
-                    Your recitations will appear here.
-                </p>
-            ) : (
-                <ul className="divide-y rounded-lg border bg-card">
-                    {attempts.map((attempt) => (
-                        <li key={attempt.id}>
-                            <Link
-                                href={unitHistory(attempt.item_id)}
-                                className="flex items-center justify-between gap-4 px-4 py-2.5 hover:bg-accent"
-                            >
-                                <span className="min-w-0">
-                                    <span className="block truncate font-medium">
-                                        {attempt.label}
-                                    </span>
-                                    <span className="block text-xs text-muted-foreground">
-                                        {formatDay(attempt.practiced_on)}
-                                    </span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-3">
-                                    <span
-                                        className={cn(
-                                            'font-pencil text-xl leading-none',
-                                            attempt.accuracy >= threshold
-                                                ? 'text-grade-easy'
-                                                : 'text-word-wrong',
-                                        )}
-                                    >
-                                        {attempt.accuracy}%
-                                    </span>
-                                    <GradeBadge grade={attempt.grade} />
-                                </span>
-                            </Link>
-                        </li>
-                    ))}
-                </ul>
+                </div>
             )}
         </section>
-    );
-}
-
-// One hue, light to dark, by how much was practiced that day.
-function levelClass(count: number) {
-    if (count === 0) {
-        return 'border bg-muted';
-    }
-
-    if (count === 1) {
-        return 'bg-primary/30';
-    }
-
-    if (count <= 3) {
-        return 'bg-primary/55';
-    }
-
-    return count <= 6 ? 'bg-primary/80' : 'bg-primary';
-}
-
-// A month is labeled over the first week that starts in it. The first label is
-// dropped if the next would run into it.
-function monthLabels(days: CalendarDay[]) {
-    const labels: (string | null)[] = [];
-    let previous = '';
-
-    for (let index = 0; index < days.length; index += 7) {
-        const month = new Date(
-            `${days[index].date}T00:00:00`,
-        ).toLocaleDateString(undefined, { month: 'short' });
-
-        labels.push(month === previous ? null : month);
-        previous = month;
-    }
-
-    if (labels.slice(1, 3).some(Boolean)) {
-        labels[0] = null;
-    }
-
-    return labels;
-}
-
-function PracticeCalendar({ days }: { days: CalendarDay[] }) {
-    const scroller = useRef<HTMLDivElement>(null);
-    const active = days.filter((day) => (day.count ?? 0) > 0).length;
-
-    // On a narrow screen, open on the newest weeks rather than the oldest.
-    useEffect(() => {
-        if (scroller.current) {
-            scroller.current.scrollLeft = scroller.current.scrollWidth;
-        }
-    }, []);
-
-    return (
-        <div className="rounded-lg border bg-card p-4">
-            <div ref={scroller} className="overflow-x-auto pb-1">
-                <div
-                    aria-hidden="true"
-                    className="mb-1 grid w-max auto-cols-[12px] grid-flow-col gap-[3px] text-xs text-muted-foreground"
-                >
-                    {monthLabels(days).map((label, index) => (
-                        <span key={index} className="whitespace-nowrap">
-                            {label}
-                        </span>
-                    ))}
-                </div>
-                <div
-                    role="img"
-                    aria-label={`Practice calendar: ${active} days practiced in the last year.`}
-                    className="grid w-max grid-flow-col grid-rows-7 gap-[3px]"
-                >
-                    {days.map((day) =>
-                        day.count === null ? (
-                            <span key={day.date} className="size-3" />
-                        ) : (
-                            <Tooltip key={day.date}>
-                                <TooltipTrigger asChild>
-                                    <span
-                                        className={cn(
-                                            'size-3 rounded-sm',
-                                            levelClass(day.count),
-                                        )}
-                                    />
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    {formatDay(day.date)}:{' '}
-                                    {day.count === 0
-                                        ? 'no practice'
-                                        : `${day.count} ${day.count === 1 ? 'recitation' : 'recitations'}`}
-                                </TooltipContent>
-                            </Tooltip>
-                        ),
-                    )}
-                </div>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>
-                    {active} {active === 1 ? 'day' : 'days'} practiced in the
-                    last year
-                </span>
-                <span className="flex items-center gap-1" aria-hidden="true">
-                    Less
-                    {[0, 1, 2, 4, 7].map((count) => (
-                        <span
-                            key={count}
-                            className={cn(
-                                'size-3 rounded-sm',
-                                levelClass(count),
-                            )}
-                        />
-                    ))}
-                    More
-                </span>
-            </div>
-        </div>
     );
 }

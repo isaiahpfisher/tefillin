@@ -29,10 +29,13 @@ use Illuminate\Support\Carbon;
  * @property list<array{kind: string, reference: string, context: string, said: string, counts: bool, note: string}>|null $notes
  * @property list<string>|null $hinted Words revealed by hints, in order.
  * @property string $practiced_on
+ * @property bool $counted False for a second recitation the same day, which leaves the schedule alone (§3.2).
+ * @property int|null $interval_before Days between reviews before this one; null on the first.
+ * @property int|null $interval_after Days until the next review after this one.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'translation_id', 'threshold', 'accuracy', 'grade', 'transcript', 'target_text', 'summary', 'notes', 'hinted', 'practiced_on'])]
+#[Fillable(['user_id', 'translation_id', 'threshold', 'accuracy', 'grade', 'transcript', 'target_text', 'summary', 'notes', 'hinted', 'practiced_on', 'counted', 'interval_before', 'interval_after'])]
 class Attempt extends Model
 {
     /**
@@ -64,6 +67,9 @@ class Attempt extends Model
             'accuracy' => 'float',
             'notes' => 'array',
             'hinted' => 'array',
+            'counted' => 'boolean',
+            'interval_before' => 'integer',
+            'interval_after' => 'integer',
         ];
     }
 }

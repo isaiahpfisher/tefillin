@@ -135,6 +135,26 @@ test('invalid references give clear errors', function (string $input, string $me
     'garbage numbers' => ['Rom 8:28:3', '“Rom 8:28:3”: Couldn’t read the chapter and verse numbers.'],
 ]);
 
+test('an error says when no book was found, so the input can be searched instead', function (string $input, bool $noBook) {
+    try {
+        ReferenceParser::parse($input);
+    } catch (InvalidReference $e) {
+        expect($e->noBook)->toBe($noBook);
+
+        return;
+    }
+
+    $this->fail("“{$input}” parsed.");
+})->with([
+    'a description' => ['armor of God', true],
+    'a misspelled book' => ['Romns 8', true],
+    'numbers alone' => ['3:16', true],
+    'a later segment' => ['Ps 23; verses about fear', true],
+    'chapter too high' => ['Romans 99', false],
+    'verse too high' => ['Rom 8:40', false],
+    'empty' => ['', false],
+]);
+
 test('error messages name the bad segment among several', function () {
     expect(fn () => ReferenceParser::parse('Ps 23; Rom 99; John 3:16'))
         ->toThrow(InvalidReference::class, '“Rom 99”: Romans has 16 chapters.');

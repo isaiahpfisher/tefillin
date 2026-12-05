@@ -36,9 +36,9 @@ export function PassingScore({
                 className="w-full accent-primary"
             />
             <p className="text-sm text-muted-foreground">
-                Score below this and it comes back soon. Pass with 90% or more
-                and it’s graded Good, or Easy at 98% or more. A lower pass is
-                Hard.
+                Score below this and it comes back tomorrow. A pass with every
+                word there (98% or more) is graded Good and the gap before the
+                next review grows. A pass with slips is Hard, and grows it less.
             </p>
             <InputError id="threshold-error" message={error} />
         </div>

@@ -118,7 +118,7 @@ test('each verse gets its own verdict, grade and schedule', function () {
     $response = finishJudged($session)->assertOk();
 
     expect(array_column($response->json('units'), 'score'))->toEqual([100, 70])
-        ->and(array_column($response->json('units'), 'grade'))->toBe(['easy', 'again'])
+        ->and(array_column($response->json('units'), 'grade'))->toBe(['good', 'again'])
         ->and(array_column($response->json('units'), 'said'))->toBe(['for god so loved the world', 'for god sent his son'])
         ->and(Attempt::orderBy('id')->pluck('accuracy')->all())->toEqual([100.0, 70.0])
         ->and(ReviewState::count())->toBe(2);
@@ -132,9 +132,10 @@ test('the grade bands follow the passing score', function (int $score, int $thre
     finishJudged($session)->assertOk()->assertJsonPath('units.0.grade', $grade->value);
 })->with([
     'below the passing score' => [84, 85, Grade::Again],
-    'passing, below 90' => [85, 85, Grade::Hard],
-    '90 up' => [90, 85, Grade::Good],
-    '98 up' => [98, 85, Grade::Easy],
+    'passing, with slips' => [85, 85, Grade::Hard],
+    'passing, below 98' => [97, 85, Grade::Hard],
+    '98 up' => [98, 85, Grade::Good],
+    'perfect is still only good' => [100, 85, Grade::Good],
     'a high passing score still fails' => [95, 99, Grade::Again],
 ]);
 
@@ -145,7 +146,7 @@ test('each hinted word costs its share of the score', function () {
 
     $plain = startJudged([$this->card->id]);
     $this->judge->push([new Verdict(100, 'for god so loved the world', 'Word for word.')]);
-    finishJudged($plain)->assertOk()->assertJsonPath('units.0.score', 100)->assertJsonPath('units.0.grade', 'easy');
+    finishJudged($plain)->assertOk()->assertJsonPath('units.0.score', 100)->assertJsonPath('units.0.grade', 'good');
 
     $hinted = startJudged([$this->card->id]);
     judgedPost('hint', $hinted)->assertExactJson(['word' => 'For']);
@@ -213,7 +214,7 @@ test('a grading failure records nothing, and a retry grades the kept transcript 
         ->and($session->transcript)->toBe('god is a spirit')
         ->and(TranscriptionUsage::sole()->seconds)->toBe(8.0);
 
-    finishJudged($session)->assertOk()->assertJsonPath('units.0.grade', 'easy');
+    finishJudged($session)->assertOk()->assertJsonPath('units.0.grade', 'good');
 
     expect($this->transcriber->calls())->toHaveCount(1)
         ->and(array_column($this->judge->calls, 'said'))->toBe(['god is a spirit', 'god is a spirit'])
@@ -233,7 +234,7 @@ test('a grading failure keeps the answered cards for a retry', function () {
     expect($session->fresh()->answers)->not->toBeNull()
         ->and(Attempt::count())->toBe(0);
 
-    judgedPost('finish', $session, ['answered' => 1])->assertOk()->assertJsonPath('units.0.grade', 'easy');
+    judgedPost('finish', $session, ['answered' => 1])->assertOk()->assertJsonPath('units.0.grade', 'good');
 
     expect($this->transcriber->calls())->toHaveCount(1)
         ->and($this->judge->calls[1]['said'])->toBe(['God is a Spirit']);
@@ -263,7 +264,7 @@ test('the judge’s notes and summary are saved with the attempt and shown on th
         ->where('title', 'John 3:16')
         ->where('translation', 'KJV')
         ->where('score', 92)
-        ->where('grade', 'good')
+        ->where('grade', 'hard')
         ->where('units.0.summary', 'Two words changed.')
         ->where('units.0.notes', $saved)
         ->where('units.0.text', JOHN_3_16)

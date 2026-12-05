@@ -83,7 +83,7 @@ test('a new user has an empty but working page', function () {
     expect($props['memorized'])->toBe(0)
         ->and($props['total_units'])->toBe(1)
         ->and($props['streak'])->toBe(0)
-        ->and($props['recent'])->toBe([])
+        ->and($props['recitations'])->toBe(0)
         ->and($props['week'])->toHaveCount(7)
         ->and($props['words'])->toBe(0)
         ->and($props['longest_streak'])->toBe(0)
@@ -151,7 +151,7 @@ test('reviews this week put overdue items today and leave out what is later', fu
         ->and(array_sum(array_column($week, 'count')))->toBe(3);
 });
 
-test('the calendar covers whole weeks, counting each verse or card recited', function () {
+test('the calendar covers the last twelve whole weeks, counting each verse or card recited', function () {
     $next = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
     recordAttempt($this->verse, '2026-11-11');
     recordAttempt($next, '2026-11-11');
@@ -159,8 +159,8 @@ test('the calendar covers whole weeks, counting each verse or card recited', fun
 
     $days = collect(progressProps()['calendar'])->keyBy('date');
 
-    expect($days)->toHaveCount(52 * 7)
-        ->and($days->keys()->first())->toBe('2025-11-16')
+    expect($days)->toHaveCount(12 * 7)
+        ->and($days->keys()->first())->toBe('2026-08-23')
         ->and($days['2026-11-11']['count'])->toBe(2)
         ->and($days['2026-11-10']['count'])->toBe(1)
         ->and($days['2026-11-09']['count'])->toBe(0)
@@ -178,22 +178,8 @@ test('a card retired by an edit keeps its place in the calendar but not in the t
 
     expect($props['total_units'])->toBe(1)
         ->and($props['memorized'])->toBe(0)
-        ->and(collect($props['calendar'])->firstWhere('date', '2026-11-11')['count'])->toBe(1)
-        ->and($props['recent'][0]['label'])->toBe('What is the chief end of man?');
-});
-
-test('recent recitations are newest first, with every verse', function () {
-    $next = Unit::factory()->scripture(Book::John, 3, 17, $this->kjv)->for($this->user)->create();
-    recordAttempt($this->verse, '2026-11-10');
-    recordAttempt($this->verse, '2026-11-11', ['accuracy' => 80.04, 'grade' => Grade::Again]);
-    recordAttempt($next, '2026-11-11');
-
-    $recent = progressProps()['recent'];
-
-    expect($recent)->toHaveCount(3)
-        ->and(array_column($recent, 'label'))->toBe(['John 3:17', 'John 3:16', 'John 3:16'])
-        ->and($recent[1])->toMatchArray(['item_id' => $this->verse->id, 'practiced_on' => '2026-11-11', 'accuracy' => 80, 'grade' => 'again'])
-        ->and($recent[2]['practiced_on'])->toBe('2026-11-10');
+        ->and($props['recitations'])->toBe(0)
+        ->and(collect($props['calendar'])->firstWhere('date', '2026-11-11')['count'])->toBe(1);
 });
 
 test('another user\'s progress is not counted', function () {
@@ -206,7 +192,7 @@ test('another user\'s progress is not counted', function () {
 
     expect($props['streak'])->toBe(0)
         ->and($props['memorized'])->toBe(0)
-        ->and($props['recent'])->toBe([])
+        ->and($props['recitations'])->toBe(0)
         ->and($props['week'][0]['count'])->toBe(0);
 });
 
@@ -354,7 +340,10 @@ test('a verse history shows attempts, newest first, with what was said and the n
         ->where('attempts.1.summary', 'One word changed.')
         ->where('attempts.1.notes', [note('changed', 'world', 'earth')])
         ->where('attempts.1.next_due_on', '2026-11-20')
-        ->where('trouble_words', []));
+        ->where('attempts.0.counted', true)
+        ->where('trouble_words', [])
+        ->where('gaps', [['days' => 1, 'grade' => 'easy', 'practiced_on' => '2026-11-11']])
+        ->where('next_due_in', 9));
 });
 
 test('a card history shows its question', function () {
@@ -370,7 +359,48 @@ test('a card history shows its question', function () {
 test('a verse with no attempts still opens', function () {
     $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
         ->where('attempts', [])
-        ->where('next_due_on', null));
+        ->where('next_due_on', null)
+        ->where('gaps', [])
+        ->where('next_due_in', null));
+});
+
+test('gaps between reviews are the days between counted recitations, in date order', function () {
+    recordAttempt($this->verse, '2026-10-01', ['grade' => Grade::Good]);
+    recordAttempt($this->verse, '2026-10-01', ['grade' => Grade::Again, 'counted' => false]);
+    recordAttempt($this->verse, '2026-10-20', ['grade' => Grade::Hard]);
+    recordAttempt($this->verse, '2026-10-02', ['grade' => Grade::Good]);
+    recordAttempt($this->verse, '2026-10-05', ['grade' => Grade::Good]);
+    recordAttempt($this->verse, '2026-10-21', ['grade' => Grade::Again]);
+    scheduled($this->verse, '2026-11-14');
+
+    $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
+        ->where('gaps', [
+            ['days' => 1, 'grade' => 'good', 'practiced_on' => '2026-10-02'],
+            ['days' => 3, 'grade' => 'good', 'practiced_on' => '2026-10-05'],
+            ['days' => 15, 'grade' => 'hard', 'practiced_on' => '2026-10-20'],
+            ['days' => 1, 'grade' => 'again', 'practiced_on' => '2026-10-21'],
+        ])
+        ->where('next_due_in', 3));
+});
+
+test('a verse recited once has no gaps yet, and one overdue is due today', function () {
+    recordAttempt($this->verse, '2026-11-01');
+    recordAttempt($this->verse, '2026-11-01', ['counted' => false]);
+    scheduled($this->verse, '2026-11-05');
+
+    $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
+        ->has('attempts', 2)
+        ->where('attempts.0.counted', false)
+        ->where('gaps', [])
+        ->where('next_due_in', 0));
+});
+
+test('the next review counts days from the practice day, which rolls over at 4 AM', function () {
+    scheduled($this->verse, '2026-11-12');
+    $this->travelTo('2026-11-12 08:30:00'); // 2:30 AM in Chicago, still November 11.
+
+    $this->get(route('history.unit', $this->verse))->assertInertia(fn (Assert $page) => $page
+        ->where('next_due_in', 1));
 });
 
 test('history belongs to its owner', function () {

@@ -46,7 +46,13 @@ class RecordAttempt
                 'practiced_on' => PracticeDay::containing($at ?? now(), $unit->user->timezone)->date,
             ]);
 
-            $this->scheduler->record($unit, $grade, $at);
+            $scheduled = $this->scheduler->apply($unit, $grade, $at);
+
+            $attempt->update([
+                'counted' => $scheduled->counted,
+                'interval_before' => $scheduled->intervalBefore,
+                'interval_after' => $scheduled->state->interval_days,
+            ]);
 
             return $attempt;
         });
