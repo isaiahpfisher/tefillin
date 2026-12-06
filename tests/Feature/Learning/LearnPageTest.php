@@ -2,12 +2,8 @@
 
 use App\Bible\Book;
 use App\Enums\TextSource;
-use App\Learning\FakeMemoryAidWriter;
-use App\Learning\MemoryAidFailed;
-use App\Learning\MemoryAidWriter;
 use App\Models\Attempt;
 use App\Models\Document;
-use App\Models\MemoryAid;
 use App\Models\RecitationSession;
 use App\Models\ReviewState;
 use App\Models\Section;
@@ -17,7 +13,6 @@ use App\Models\User;
 use App\Models\Verse;
 use App\Services\Esv\EsvClient;
 use App\Services\Esv\EsvRequestFailed;
-use App\Services\Esv\FakeEsvClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -29,7 +24,6 @@ beforeEach(function () {
     $this->user = User::factory()->create();
     $this->actingAs($this->user);
 
-    $this->writer = app(MemoryAidWriter::class);
     $this->kjv = Translation::factory()->create(['code' => 'KJV', 'name' => 'King James Version']);
 
     Verse::forceCreate(['translation_id' => $this->kjv->id, 'book' => Book::John, 'chapter' => 3, 'verse' => 16, 'text' => LEARN_JOHN_3_16]);
@@ -65,8 +59,7 @@ test('the page shows the text to learn, and nothing is recorded or scheduled', f
         ->where('is_esv', false)
         ->where('translation', 'KJV')
         ->where('unit_ids', [$this->verse->id])
-        ->where('back.url', route('library.chapter', ['KJV', Book::John->value, 3]))
-        ->missing('memory_aids'));
+        ->where('back.url', route('library.chapter', ['KJV', Book::John->value, 3])));
 
     expect(RecitationSession::count())->toBe(0)
         ->and(Attempt::count())->toBe(0)
@@ -107,64 +100,5 @@ test('if the text can’t be loaded the page still opens, without it', function 
     learn([$unit->id])->assertInertia(fn (Assert $page) => $page
         ->where('text_available', false)
         ->where('units.0.text', null)
-        ->where('is_esv', true)
-        ->loadDeferredProps(fn (Assert $reload) => $reload->where('memory_aids', [])));
-
-    expect($this->writer->calls)->toBe([]);
-});
-
-test('memory aids load after the page, and are kept for next time', function () {
-    learn([$this->verse->id])->assertInertia(fn (Assert $page) => $page
-        ->loadDeferredProps(fn (Assert $reload) => $reload
-            ->has("memory_aids.{$this->verse->id}.shape")
-            ->has("memory_aids.{$this->verse->id}.picture")
-            ->has("memory_aids.{$this->verse->id}.watch")));
-
-    expect($this->writer->calls)->toBe([[['label' => 'John 3:16 (KJV)', 'text' => LEARN_JOHN_3_16]]])
-        ->and(MemoryAid::where('unit_id', $this->verse->id)->exists())->toBeTrue();
-
-    learn([$this->verse->id])->assertInertia(fn (Assert $page) => $page
-        ->loadDeferredProps(fn (Assert $reload) => $reload->has("memory_aids.{$this->verse->id}.shape")));
-
-    expect($this->writer->calls)->toHaveCount(1);
-});
-
-test('an edited card gets a new memory aid', function () {
-    $aid = ['shape' => 'Two parts.', 'picture' => 'A crown.', 'watch' => []];
-    $this->writer->push([$aid]);
-    learn([$this->card->id])->assertInertia(fn (Assert $page) => $page->loadDeferredProps(fn () => null));
-
-    $this->card->update(['recitation_text' => 'To glorify God, and to enjoy him for ever.']);
-    $this->writer->push([['shape' => 'Still two parts.', 'picture' => 'A crown.', 'watch' => []]]);
-
-    learn([$this->card->id])->assertInertia(fn (Assert $page) => $page
-        ->loadDeferredProps(fn (Assert $reload) => $reload->where("memory_aids.{$this->card->id}.shape", 'Still two parts.')));
-
-    expect($this->writer->calls)->toHaveCount(2)
-        ->and(MemoryAid::where('unit_id', $this->card->id)->sole()->aid['shape'])->toBe('Still two parts.');
-});
-
-test('an aid for ESV API text is shown but never stored', function () {
-    $esv = Translation::factory()->create(['code' => 'ESV', 'source' => TextSource::Esv]);
-    $unit = Unit::factory()->scripture(Book::John, 3, 16, $esv)->for($this->user)->create();
-    $this->app->instance(EsvClient::class, new FakeEsvClient);
-
-    learn([$unit->id])->assertInertia(fn (Assert $page) => $page
-        ->loadDeferredProps(fn (Assert $reload) => $reload->has("memory_aids.{$unit->id}.shape")));
-
-    expect(MemoryAid::count())->toBe(0);
-});
-
-test('learning goes on without an aid if Claude fails', function () {
-    $this->writer->push(new MemoryAidFailed('Claude is down.'));
-
-    learn([$this->verse->id])->assertInertia(fn (Assert $page) => $page
-        ->where('units.0.text', LEARN_JOHN_3_16)
-        ->loadDeferredProps(fn (Assert $reload) => $reload->where("memory_aids.{$this->verse->id}", null)));
-
-    expect(MemoryAid::count())->toBe(0);
-});
-
-test('the writer is the fake in tests', function () {
-    expect($this->writer)->toBeInstanceOf(FakeMemoryAidWriter::class);
+        ->where('is_esv', true));
 });

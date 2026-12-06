@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Learning\MemoryAids;
 use App\Library\BackLink;
 use App\Library\MissingUnitText;
 use App\Library\UnitText;
@@ -27,7 +26,7 @@ use Inertia\Response;
  */
 class LearnController extends Controller
 {
-    public function show(Request $request, StartRecitation $start, UnitText $unitText, MemoryAids $aids): Response
+    public function show(Request $request, StartRecitation $start, UnitText $unitText): Response
     {
         try {
             $units = $start->units($request->user(), $this->unitIds($request));
@@ -35,8 +34,7 @@ class LearnController extends Controller
             abort(404);
         }
 
-        // Once per request: the aids are loaded by a second request that
-        // needs the text but not the rest of the page.
+        // Once per request, as both the units and text_available need it.
         $loaded = false;
         $cached = null;
         $texts = function () use ($unitText, $units, &$loaded, &$cached): ?array {
@@ -68,7 +66,6 @@ class LearnController extends Controller
             'translation' => $units[0]->translationCode(),
             'unit_ids' => array_map(fn (Unit $unit) => $unit->id, $units),
             'back' => BackLink::for($units[0]),
-            'memory_aids' => Inertia::defer(fn () => ($text = $texts()) === null ? [] : $aids->for($units, $text)),
         ]);
     }
 

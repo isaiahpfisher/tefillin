@@ -47,7 +47,7 @@ const env = {
     MAIL_MAILER: 'array',
     WHISPER_DRIVER: 'fake',
     WHISPER_API_KEY: '',
-    // Grading for meaning, memory aids, and finding verses all use Claude.
+    // Grading for meaning and finding verses both use Claude.
     CLAUDE_DRIVER: 'fake',
     CLAUDE_API_KEY: '',
     ESV_ENABLED: 'false',

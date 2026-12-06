@@ -1,16 +1,11 @@
-import { Deferred, Head, Link, usePage } from '@inertiajs/react';
-import { ArrowRight, ChevronDown, Mic } from 'lucide-react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { ArrowRight, Mic } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
 import { FocusBar, KeyHints, StepDots } from '@/components/focus-bar';
 import { IndexCard } from '@/components/index-card';
 import { LevelMeter } from '@/components/level-meter';
 import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ROUNDS, core, initial, shownAt, words } from '@/lib/fade';
@@ -29,12 +24,6 @@ type LearnUnit = {
     text: string | null;
 };
 
-type Aid = {
-    shape: string;
-    picture: string;
-    watch: { words: string; tip: string }[];
-};
-
 type Props = {
     title: string;
     units: LearnUnit[];
@@ -45,8 +34,6 @@ type Props = {
     translation: string | null;
     unit_ids: number[];
     back: { label: string; url: string };
-    /** Loaded after the page, by unit id. */
-    memory_aids?: Record<number, Aid | null>;
 };
 
 // Space and H are shortcuts only when nothing else would use them.
@@ -55,9 +42,6 @@ const USES_KEYS =
 
 /** A moment to see the last word inked before the round moves on. */
 const ROUND_DONE_MS = 700;
-
-/** After this many hints on one verse or card, the memory aid opens by itself. */
-const HINTS_BEFORE_AID = 2;
 
 const ROUND_HELP: Record<number, string> = {
     1: 'Read it aloud five times while the words fade. Each word is inked as you say it.',
@@ -77,7 +61,6 @@ export default function Learn({
     translation,
     unit_ids,
     back,
-    memory_aids,
 }: Props) {
     const { fakeServices } = usePage().props;
 
@@ -370,21 +353,6 @@ export default function Learn({
                                 />
                             </div>
                         )}
-
-                        <Deferred
-                            data="memory_aids"
-                            fallback={
-                                <p className="text-center text-sm text-muted-foreground">
-                                    Writing a memory aid…
-                                </p>
-                            }
-                        >
-                            <MemoryAid
-                                key={unit.id}
-                                aid={memory_aids?.[unit.id] ?? null}
-                                stuck={hinted.size >= HINTS_BEFORE_AID}
-                            />
-                        </Deferred>
                     </>
                 )}
 
@@ -454,77 +422,6 @@ function WordAt({
         case 'gone':
             return null;
     }
-}
-
-// Folded into one line so it doesn't outweigh the exercise. It opens by
-// itself once you've needed a couple of hints on the same verse.
-function MemoryAid({ aid, stuck }: { aid: Aid | null; stuck: boolean }) {
-    const [open, setOpen] = useState(false);
-    const [opened, setOpened] = useState(false);
-
-    if (stuck && !opened) {
-        setOpened(true);
-        setOpen(true);
-    }
-
-    if (!aid) {
-        return null;
-    }
-
-    return (
-        <Collapsible
-            open={open}
-            onOpenChange={setOpen}
-            className="rounded-lg border bg-card"
-        >
-            <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                <span>
-                    Stuck? See the memory aid
-                    <span className="ml-2 font-normal text-muted-foreground">
-                        Written by Claude for this text
-                    </span>
-                </span>
-                <ChevronDown
-                    aria-hidden="true"
-                    className={cn(
-                        'size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
-                        open && 'rotate-180',
-                    )}
-                />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-4 px-4 pb-4">
-                {aid.shape && (
-                    <div>
-                        <h2 className="text-sm font-semibold">Its shape</h2>
-                        <p>{aid.shape}</p>
-                    </div>
-                )}
-                {aid.picture && (
-                    <div>
-                        <h2 className="text-sm font-semibold">Picture it</h2>
-                        <p>{aid.picture}</p>
-                    </div>
-                )}
-                {aid.watch.length > 0 && (
-                    <div>
-                        <h2 className="text-sm font-semibold">Watch for</h2>
-                        <ul className="mt-1 space-y-1">
-                            {aid.watch.map((item, at) => (
-                                <li key={at}>
-                                    <span className="font-scripture">
-                                        “{item.words}”
-                                    </span>{' '}
-                                    <span className="text-muted-foreground">
-                                        {item.tip}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
-            </CollapsibleContent>
-        </Collapsible>
-    );
 }
 
 function Finished({

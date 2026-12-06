@@ -183,9 +183,9 @@ Grading by word alignment, strictness levels, and the local meaning model was ha
 ## Phase 13 — Learning mode (§6.6)
 
 - [x] 13.1 `LearnController`: `GET learn?units[]=` shows the text for one chapter or section, with no session, attempt or review. `POST learn/stream` gives a stream URL without a session, refused once the allowance is used. `BackLink` shared with recitations
-- [x] 13.2 Memory aids: `MemoryAidWriter` with `ClaudeMemoryAidWriter`, `FakeMemoryAidWriter` and `NoMemoryAidWriter` (Cohere), bound by `CLAUDE_DRIVER`. `MemoryAids` reuses stored aids by text hash, writes at most 12 at once, never stores ESV API ones, and carries on without them if Claude fails. Deferred prop, so the page doesn't wait. Instructions in `resources/prompts/memory-aid.md`
+- [x] 13.2 ~~Memory aids~~ (removed 2026-12-06, along with the `memory_aids` table): `MemoryAidWriter` with `ClaudeMemoryAidWriter`, `FakeMemoryAidWriter` and `NoMemoryAidWriter` (Cohere), bound by `CLAUDE_DRIVER`. `MemoryAids` reuses stored aids by text hash, writes at most 12 at once, never stores ESV API ones, and carries on without them if Claude fails. Deferred prop, so the page doesn't wait. Instructions in `resources/prompts/memory-aid.md`
 - [x] 13.3 Browser: `fade.ts` (five rounds, nested blanks, first letters as Hide text), `follow-along.ts` (forgiving, three words of look-ahead, never jumps to a repeated word), `learn-listener.ts` (mic, level, `LiveStream`, typed text for the fake)
-- [x] 13.4 Learn page: rounds, ink, next word, memory aid, "Recite it for real". Learn links on each row, "Learn these" when picked, "Learn the N new" at the top
+- [x] 13.4 Learn page: rounds, ink, next word, "Recite it for real". Learn links on each row, "Learn these" when picked, "Learn the N new" at the top
 - [x] 13.5 Tests: `tests/Feature/Learning`, `fade.test.ts`, `follow-along.test.ts`, `e2e/learn.spec.ts`. Playwright forces the fake Claude driver
 
 **Assumptions:** learning records nothing, so it doesn't count toward the streak. Five rounds for every verse or card, however long. A near miss counts while learning, since nothing is graded. (Phase 14 adds new items to Today.)
@@ -195,7 +195,7 @@ Grading by word alignment, strictness levels, and the local meaning model was ha
 - [x] 14.1 Schedule (§3.2, §5.7): Hard below 98, Good from 98, Easy never automatic; 95% recall (97% "more often"), 180-day cap; only a day's first recitation moves the schedule (`Scheduler::apply`, `attempts.counted`, `interval_before`, `interval_after`); `tefillin:reschedule` replays history under the new rules
 - [x] 14.2 Today (§7.1): `DueToday::plan()` gives reviews (30 at most, most at risk first, in reading order) then new items to learn, up to `users.new_per_day`; one "Start today's practice"; "Done for today" with "Learn one more"; recitations hand on to the next step, learn included
 - [x] 14.3 Settings › Practice: "New a day" (0–5) and review pace (standard / more often)
-- [x] 14.4 Focus screens: `FocusLayout`, `FocusBar`, `StepDots`, `KeyHints` on Recite and Learn; Learn shows full ink before listening; memory aid folded, opens after two revealed words
+- [x] 14.4 Focus screens: `FocusLayout`, `FocusBar`, `StepDots`, `KeyHints` on Recite and Learn; Learn shows full ink before listening
 - [x] 14.5 Chapter and text pages: one status and one button per row, the rest in ⋯; "Select…" and "First letters"; one primary in the header; one-line sections, only those in progress open, a run not started folded
 - [x] 14.6 Add: one box with a live preview (`library.preview`, `PassagePreview`), one translation toggle for the page, "Add and learn it now" / "Add for later", browse folded away
 - [x] 14.7 Results: score once, schedule line ("Back in 19 days · was 8 days"), next step under the score, cards as tabs, "Learn it again" after a miss

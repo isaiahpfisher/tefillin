@@ -42,11 +42,6 @@ test('learning a verse fades it over five rounds, then hands off to reciting', a
     );
     await expect(round(page)).toHaveAccessibleName('Round 1 of 5');
 
-    // Claude's memory aid loads after the page. This one is the fake's.
-    await expect(
-        page.getByRole('button', { name: /^Stuck\? See the memory aid/ }),
-    ).toBeVisible();
-
     await page.getByRole('button', { name: 'Start', exact: true }).click();
 
     // The first word alone doesn't finish the round, though it's also the last.

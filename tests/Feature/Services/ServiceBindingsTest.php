@@ -4,10 +4,6 @@ use App\Grading\Judge\ClaudeJudge;
 use App\Grading\Judge\CohereJudge;
 use App\Grading\Judge\FakeJudge;
 use App\Grading\Judge\RecitationJudge;
-use App\Learning\ClaudeMemoryAidWriter;
-use App\Learning\FakeMemoryAidWriter;
-use App\Learning\MemoryAidWriter;
-use App\Learning\NoMemoryAidWriter;
 use App\Services\Esv\EsvClient;
 use App\Services\Esv\FakeEsvClient;
 use App\Services\Esv\HttpEsvClient;
@@ -21,8 +17,7 @@ test('fake drivers are used when configured', function () {
 
     expect(app(Transcriber::class))->toBeInstanceOf(FakeTranscriber::class)
         ->and(app(EsvClient::class))->toBeInstanceOf(FakeEsvClient::class)
-        ->and(app(RecitationJudge::class))->toBeInstanceOf(FakeJudge::class)
-        ->and(app(MemoryAidWriter::class))->toBeInstanceOf(FakeMemoryAidWriter::class);
+        ->and(app(RecitationJudge::class))->toBeInstanceOf(FakeJudge::class);
 });
 
 test('the fake transcriber is shared so tests can queue responses', function () {
@@ -49,15 +44,13 @@ test('real drivers are used when configured with keys', function () {
 
     expect(app(Transcriber::class))->toBeInstanceOf(WhisperTranscriber::class)
         ->and(app(EsvClient::class))->toBeInstanceOf(HttpEsvClient::class)
-        ->and(app(RecitationJudge::class))->toBeInstanceOf(ClaudeJudge::class)
-        ->and(app(MemoryAidWriter::class))->toBeInstanceOf(ClaudeMemoryAidWriter::class);
+        ->and(app(RecitationJudge::class))->toBeInstanceOf(ClaudeJudge::class);
 });
 
 test('the cohere driver grades with Cohere', function () {
     config(['services.claude.driver' => 'cohere', 'services.cohere.key' => 'co-test']);
 
-    expect(app(RecitationJudge::class))->toBeInstanceOf(CohereJudge::class)
-        ->and(app(MemoryAidWriter::class))->toBeInstanceOf(NoMemoryAidWriter::class);
+    expect(app(RecitationJudge::class))->toBeInstanceOf(CohereJudge::class);
 });
 
 test('a WhisperAI key uses the WhisperAI driver', function () {
@@ -75,7 +68,6 @@ test('real drivers require a key', function (string $abstract, array $config) {
     'esv' => [EsvClient::class, ['services.esv.driver' => 'api', 'services.esv.key' => '']],
     'claude' => [RecitationJudge::class, ['services.claude.driver' => 'claude', 'services.claude.key' => null]],
     'cohere' => [RecitationJudge::class, ['services.claude.driver' => 'cohere', 'services.cohere.key' => null]],
-    'memory aids' => [MemoryAidWriter::class, ['services.claude.driver' => 'claude', 'services.claude.key' => null]],
 ])->throws(RuntimeException::class, 'key must be set');
 
 test('fake drivers refuse to resolve in production', function (string $abstract) {
@@ -83,7 +75,7 @@ test('fake drivers refuse to resolve in production', function (string $abstract)
     app()->detectEnvironment(fn () => 'production');
 
     app($abstract);
-})->with([Transcriber::class, EsvClient::class, RecitationJudge::class, MemoryAidWriter::class])
+})->with([Transcriber::class, EsvClient::class, RecitationJudge::class])
     ->throws(RuntimeException::class, 'cannot be used in production');
 
 test('unknown drivers are rejected', function (string $abstract, string $service) {
@@ -93,5 +85,4 @@ test('unknown drivers are rejected', function (string $abstract, string $service
 })->with([
     'whisper' => [Transcriber::class, 'whisper'],
     'claude' => [RecitationJudge::class, 'claude'],
-    'memory aids' => [MemoryAidWriter::class, 'claude'],
 ])->throws(InvalidArgumentException::class, 'carrier-pigeon');
