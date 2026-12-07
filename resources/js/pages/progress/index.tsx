@@ -3,6 +3,7 @@ import { ArrowRight, Check, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { EsvNotice } from '@/components/esv-notice';
 import Heading from '@/components/heading';
+import { Said } from '@/components/index-card';
 import { MemoryBar, progressText } from '@/components/memory-bar';
 import { ProgressMilestones } from '@/components/progress-milestones';
 import type { Milestone } from '@/components/progress-milestones';
@@ -371,9 +372,9 @@ function WordsToWatch({ trouble }: { trouble: Trouble[] }) {
                                     {word.said && (
                                         <span className="text-sm text-muted-foreground">
                                             you said{' '}
-                                            <span className="font-pencil text-word-wrong line-through decoration-1">
+                                            <Said className="text-base">
                                                 {word.said}
-                                            </span>
+                                            </Said>
                                         </span>
                                     )}
                                 </span>

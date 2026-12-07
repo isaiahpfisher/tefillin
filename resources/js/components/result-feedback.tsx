@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Caret } from '@/components/index-card';
-import { ordered, tally, whatWasSaid } from '@/lib/marks';
+import { Caret, Said } from '@/components/index-card';
+import { tally, toList, whatWasSaid } from '@/lib/marks';
 import type { Note } from '@/lib/marks';
 import { cn } from '@/lib/utils';
 
@@ -14,26 +14,27 @@ const keys: {
     {
         kind: 'missed',
         label: 'missed',
-        sample: <span className="word-missed">word</span>,
+        sample: (
+            <>
+                <Caret className="text-word-wrong" />
+                <span className="correction">word</span>
+            </>
+        ),
     },
     {
         kind: 'changed',
         label: 'changed',
         sample: (
             <>
-                <span className="word-changed">word</span>{' '}
-                <del className="font-pencil text-word-wrong">said</del>
+                <del className="said">said</del>{' '}
+                <span className="correction">word</span>
             </>
         ),
     },
     {
         kind: 'added',
         label: 'added',
-        sample: (
-            <span className="text-word-wrong">
-                <Caret /> <del className="font-pencil">said</del>
-            </span>
-        ),
+        sample: <del className="said">said</del>,
     },
     {
         kind: 'hinted',
@@ -45,7 +46,7 @@ const keys: {
     {
         kind: 'allowed',
         label: 'fine as said',
-        sample: <span className="word-forgiven">word</span>,
+        sample: <span className="word-forgiven">said</span>,
     },
 ];
 
@@ -133,10 +134,20 @@ const labels: Record<Note['kind'], string> = {
     moved: 'Moved',
 };
 
-// Claude's notes, one line each: where it was, what was said, and why it
-// matters. Those that cost points come first.
-export function Notes({ notes }: { notes: Note[] }) {
-    const shown = ordered(notes);
+// The notes the card can't show, one line each: where it was, what was said,
+// and why it matters. Those that cost points come first. Notes that only name
+// a mark already on the card are left out (see toList).
+export function Notes({
+    text,
+    notes,
+    hinted = [],
+}: {
+    /** The text the notes are marked on, or null if it couldn't be loaded. */
+    text: string | null;
+    notes: Note[];
+    hinted?: string[];
+}) {
+    const shown = toList(text, notes, hinted);
 
     if (shown.length === 0) {
         return null;
@@ -173,15 +184,12 @@ export function Notes({ notes }: { notes: Note[] }) {
                             {note.said && note.kind !== 'missed' && (
                                 <span className="ml-3 text-sm text-muted-foreground">
                                     you said{' '}
-                                    {note.counts ? (
-                                        <del className="font-pencil text-base text-word-wrong">
-                                            {note.said}
-                                        </del>
-                                    ) : (
-                                        <span className="font-pencil text-base">
-                                            {note.said}
-                                        </span>
-                                    )}
+                                    <Said
+                                        counts={note.counts}
+                                        className="text-base"
+                                    >
+                                        {note.said}
+                                    </Said>
                                 </span>
                             )}
                             {note.note && (

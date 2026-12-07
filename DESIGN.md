@@ -15,7 +15,7 @@ Everyday screens stay plain and readable. The personality belongs on scripture c
 
 1. **Use tokens, never literal colors.** No `text-red-600`, `bg-neutral-100`, `text-white`, or hex values in components. If no token fits, add one to both `:root` and `.dark`.
 2. **Design both themes.** Every screen must work in light and dark. Check both before calling UI done.
-3. **Keep the handwriting rare.** The pencil font is only for scores, corrections (including the margin note on results), and step numbers, such as the round number while learning. Never use it for body text, labels, buttons, or navigation.
+3. **Keep the handwriting rare.** The pencil font is only for scores, corrections (including the margin note on results), and step numbers, such as the round number while learning. Never use it for body text, labels, buttons, navigation, or what the user said.
 4. **Keep corners square.** Radius tokens all resolve to about 3px. Only circular things, like avatars and status dots, use `rounded-full`.
 5. **Save shadows for cards.** Shadows mark physical objects, such as a card on a desk. Other surfaces separate with a border or tone.
 6. **Never rely on color alone.** Grades always show their name. Word marks also use an underline, strike, caret, or gap.
@@ -36,7 +36,6 @@ Everyday screens stay plain and readable. The personality belongs on scripture c
 | `destructive-foreground`                 | Error text and destructive warnings                                                            |
 | `rule`                                   | Pale ruled lines on a card                                                                     |
 | `word-wrong`                             | Red pencil: wrong words, card header rules, failing scores. Never for due items or other tasks |
-| `word-missed`                            | The tint behind words that were missed                                                         |
 | `hint`, `hint-foreground`                | Highlighter yellow behind a hinted word                                                        |
 | `grade-again`, `-hard`, `-good`, `-easy` | Grade text and badge outlines                                                                  |
 
@@ -60,33 +59,39 @@ Use `text-pretty` on headings, not `text-balance`, which splits a long heading i
 
 ## Recitation marks
 
-**Always show what the user said.** Put `WhatYouSaid` under any marked text, even when it's perfect. It shows every word that was heard, in order, with the parts that cost points marked.
+**The card shows what the user said, marked up in red pencil.** It reads like a recitation a teacher has corrected: where it matched, the text's own words; where it didn't, what was said, struck through, with the right words written in. Never strike through the text itself.
 
-On the results screen, **the line always reads as the text**. Anything crossed out above the line is what the user said instead. Never cross out the real text.
+**Two hands.** The user's words and the grader's marks never share a look, so it's always clear who wrote what:
 
-Claude returns notes, not word marks. `toMarks` in `resources/js/lib/marks.ts` places each note on the text by finding its `context`, then its `reference` inside it:
+- **What the user said is in their own ink:** the scripture face in `foreground` (muted when it didn't count), upright, never pencil or `word-wrong`. Use `Said` for it outside the card.
+- **The grader writes in red pencil:** the stroke through what was said, carets, the right words (`font-pencil`, `word-wrong`), scores, and margin notes.
 
-| Note or state               | While reciting                 | On the results screen                                                                               |
-| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Correct                     | The words heard, unmarked      | Plain text                                                                                          |
-| `changed`, counts           | —                              | `WordChanged`: underlined, with the said words crossed out above                                    |
-| `missed`, counts            | —                              | `WordMissed`: tinted with a dashed underline                                                        |
-| `added`, counts             | —                              | `WordAdded`: a caret after the reference, with the said words crossed out above                     |
-| Any note that doesn't count | —                              | `WordAllowed`: muted with a dotted underline, what was said above, not crossed out ("fine as said") |
-| `moved`                     | —                              | Not marked on the text; listed in `Notes`                                                           |
-| Hinted                      | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                                                                      |
+The stroke is drawn by `del.said` rather than `line-through`, which Literata sets too high to cross small words.
+
+Claude returns notes, not word marks. `toMarks` in `resources/js/lib/marks.ts` places each note on the text by finding its `context`, then its `reference` inside it, and `ResultWords` draws each mark:
+
+| Note or state               | While reciting                 | On the results screen                                                                              |
+| --------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Correct                     | The words heard, unmarked      | The text's words, plain                                                                            |
+| `changed`, counts           | —                              | `WordChanged`: what was said, struck through, with the text's words above in red pencil            |
+| `missed`, counts            | —                              | `WordMissed`: a red caret where the words belong, with them above in red pencil                    |
+| `added`, counts             | —                              | `WordAdded`: what was said, struck through                                                         |
+| Any note that doesn't count | —                              | `WordAllowed`: what was said, muted with a dotted underline, the text's words above in grey pencil |
+| `moved`                     | —                              | Not marked on the text; listed in `Notes`                                                          |
+| Hinted                      | `bg-hint text-hint-foreground` | `bg-hint text-hint-foreground`                                                                     |
 
 - While reciting, show only the words heard, a progress line, and the mic level. Nothing is marked until Claude has graded it.
-- **Every note is listed in `Notes`**, counted ones first, with the words around it, what was said, and Claude's explanation. A note that can't be placed on the text still appears there, so no counted difference goes unseen. `marks.test.ts` checks this.
+- **Corrections above the line take no room on it**, so the line keeps its spacing. Past three words, a correction is written inline after the stroke or caret instead, so it can wrap.
+- **`Notes` lists only what the card can't show** (`toList`): notes said out of order, notes that couldn't be placed on the text, and explanations that add to the mark, such as Claude's when grading for meaning. Word for word's notes ("Not said") only name the mark, so they're left out. No counted difference goes unseen; `marks.test.ts` checks this.
+- `WhatYouSaid` (the transcript) is shown only when the text couldn't be loaded, since the card is what was said.
 - Show `MarkKey` with any marked text. It says what each mark means and how many there are.
 - Show `ScoreBar` when the verdict depends on the passing score.
 - Claude's summary for a verse or card goes in a `MarginNote`: pencil, green when it passed and red when it didn't.
-- Long additions are shortened above the text so they fit on a phone. `Notes` shows all of it.
-- Marks with notes above them need taller lines: use `marked` on `IndexCard`, or `ruled-lines-marked` with `text-xl/[3.25rem]`.
-- Marks include screen-reader text, such as "(you said my)". Keep it when changing them.
+- Marks with corrections above them need taller lines: use `marked` on `IndexCard`, or `ruled-lines-marked` with `text-xl/[3.25rem]`.
+- Marks include screen-reader text, such as "(you said my) (should be mine)". Keep it when changing them.
 - Scores are green when they pass and red when they don't. The grade is always named nearby.
 
-**In Raycast** (`raycast/src/lib/markdown.ts`), the same rules apply in markdown: the line reads as the text; a changed word is bold with what was said crossed out after it; a missed word is bold in brackets; an addition is a caret with what was said crossed out; a hinted word is in code style; a word fine as said is followed by what was said in italics. The key, what you said, and every note are listed below, and grades are always named.
+**In Raycast** (`raycast/src/lib/markdown.ts`), the same rules apply in markdown: the text is what was said; a word said instead is crossed out with the right one after it in bold; missed words are a caret and the words in bold; an addition is crossed out; a hinted word is in code style; a word fine as said is followed by the text's words in italics. The key and the notes the text can't show are listed below, and grades are always named.
 
 The marks are in `resources/js/components/index-card.tsx`, `recitation-words.tsx`, and `result-feedback.tsx`. The score stamp and its count-up are on the results page, with the `.stamp` and `.score-fill` animations in `app.css`; both are skipped with reduced motion.
 

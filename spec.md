@@ -335,10 +335,10 @@ Configurable: **on** or **off**.
 - A verdict and the score, stamped once in red or green pencil, against the score needed to pass, with the grade and **how the recitation changed the schedule**: "Back in 19 days · was 8 days", "Back tomorrow, so it sticks" after a miss, or "Practice only" when it wasn't the first recitation of the day (§3.2).
 - The next step comes right under the score: the next item in today's practice (which may be a new one to learn), reciting again, learning it again after a miss, or going back.
 - Claude's one-line summary for each verse or card, written in the margin in pencil.
-- The text as written, with every note marked on it (`marks.ts`): changed words underlined with what was said crossed out above, missed words tinted, additions as a caret, and differences that didn't count dotted with what was said above, not crossed out. Hinted words are highlighted. The line always reads as the text.
+- What was said, marked up like a corrected paper, with every note placed on it (`marks.ts`): a word said instead is struck through with the text's word written above in red pencil, missed words are a caret with them written above, additions are struck through, and differences that didn't count are dotted with the text's words above in grey, not struck. Where it matched, the text's own words are shown. Hinted words are highlighted.
 - Verses, or a creed's parts, are shown as one text on one card, numbered. Cards are shown one per card, with their question.
-- **What the user said, always and in full**, with the parts that cost points marked.
-- Each note listed with the words around it, what was said, and Claude's explanation, those that cost points first.
+- The full transcript only when the text couldn't be loaded, since the card is what was said.
+- Notes the card can't show, listed with the words around them, what was said, and the explanation, those that cost points first: anything said out of order or not placed on the text, and explanations that add to the mark, such as Claude's when grading for meaning.
 - With several cards, one card at a time under tabs that show each one's score. With several verses, tabs switch each verse's grade, schedule and notes.
 - If the user stopped early, how many cards weren't graded.
 

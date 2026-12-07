@@ -373,7 +373,9 @@ function TextResult({
                 marked
                 footer={
                     <div className="w-full space-y-3 font-sans text-base text-foreground">
-                        <WhatYouSaid said={said} notes={notes} />
+                        {units.some((unit) => unit.text === null) && (
+                            <WhatYouSaid said={said} notes={notes} />
+                        )}
                         {several ? (
                             <ResultTabs
                                 label={
@@ -464,7 +466,12 @@ function CardResult({
                                 You didn’t answer this card.
                             </p>
                         ) : (
-                            <WhatYouSaid said={unit.said} notes={unit.notes} />
+                            !placed && (
+                                <WhatYouSaid
+                                    said={unit.said}
+                                    notes={unit.notes}
+                                />
+                            )
                         )}
                         <Feedback unit={unit} />
                     </div>
@@ -505,7 +512,9 @@ function UnitSchedule({ unit }: { unit: Result }) {
 // The notes on a verse or card, or a word that it was all there.
 function Feedback({ unit }: { unit: Result }) {
     if (unit.notes.length > 0) {
-        return <Notes notes={unit.notes} />;
+        return (
+            <Notes text={unit.text} notes={unit.notes} hinted={unit.hinted} />
+        );
     }
 
     if (unit.skipped || unit.grade === 'again') {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { locate, tally, toMarks, whatWasSaid } from './marks';
+import { locate, tally, toList, toMarks, whatWasSaid } from './marks';
 import type { Note } from './marks';
 
 const john = 'For God so loved the world, that he gave his only begotten Son.';
@@ -225,5 +225,43 @@ describe('whatWasSaid', () => {
             { text: 'love', different: true },
             { text: ' the world', different: false },
         ]);
+    });
+});
+
+describe('toList', () => {
+    const changed = note({
+        reference: 'Son',
+        context: 'begotten Son',
+        said: 'son',
+        note: 'Not the exact word',
+    });
+    const explained = note({
+        kind: 'missed',
+        reference: 'only begotten',
+        context: 'his only begotten Son',
+        note: 'Leaves out that he was the only Son.',
+    });
+    const moved = note({ kind: 'moved', note: 'Said in a different place' });
+    const lost = note({
+        reference: 'daughter',
+        context: 'his daughter',
+        said: 'son',
+        note: 'Not the exact word',
+    });
+
+    it('leaves out notes that only name a mark on the card', () => {
+        expect(toList(john, [changed])).toEqual([]);
+    });
+
+    it('keeps an explanation, anything out of order, and anything not placed', () => {
+        expect(toList(john, [changed, explained, moved, lost])).toEqual([
+            explained,
+            moved,
+            lost,
+        ]);
+    });
+
+    it('lists every note when there is no text to mark', () => {
+        expect(toList(null, [changed])).toEqual([changed]);
     });
 });

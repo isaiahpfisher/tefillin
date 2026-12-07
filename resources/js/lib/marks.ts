@@ -335,6 +335,45 @@ export function whatWasSaid(said: string, notes: Note[]): Heard[] {
     return heard;
 }
 
+/**
+ * Word for word's notes only name what the mark already shows. They're in
+ * app/Grading/WordForWord.php.
+ */
+const SAYS_NO_MORE = new Set([
+    'Not said',
+    'Not the exact word',
+    'Not the exact words',
+    'Not in the text',
+]);
+
+/**
+ * The notes to list under the card: those it can't show, which are any said
+ * out of order and any that couldn't be placed on the text, and those whose
+ * explanation adds to the mark, such as Claude's when grading for meaning.
+ * With no text, nothing is on the card, so every note is listed.
+ */
+export function toList(
+    text: string | null,
+    notes: Note[],
+    hinted: string[] = [],
+): Note[] {
+    if (text === null) {
+        return ordered(notes);
+    }
+
+    const { unplaced } = toMarks(text, notes, hinted);
+
+    return ordered(
+        notes.filter(
+            (note) =>
+                note.kind === 'moved' ||
+                unplaced.includes(note) ||
+                (note.note.trim() !== '' &&
+                    !SAYS_NO_MORE.has(note.note.trim())),
+        ),
+    );
+}
+
 /** Notes worth reading first: the ones that cost points, then the rest. */
 export function ordered(notes: Note[]): Note[] {
     return [

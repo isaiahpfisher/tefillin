@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { EsvNotice } from '@/components/esv-notice';
 import { GradeBadge } from '@/components/grade-badge';
+import { Said } from '@/components/index-card';
 import { ProgressGaps } from '@/components/progress-gaps';
 import type { Gap } from '@/components/progress-gaps';
 import { ResultWords } from '@/components/recitation-words';
@@ -166,8 +167,11 @@ export default function History({
                                     <span className="font-scripture text-lg">
                                         {trouble.word}
                                         {trouble.said && (
-                                            <span className="ml-2 font-pencil text-word-wrong">
-                                                said “{trouble.said}”
+                                            <span className="ml-2 font-sans text-sm text-muted-foreground">
+                                                you said{' '}
+                                                <Said className="text-base">
+                                                    {trouble.said}
+                                                </Said>
                                             </span>
                                         )}
                                     </span>
@@ -257,14 +261,22 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                             {attempt.summary}
                         </MarginNote>
                     )}
-                    {placed && (
+                    {placed ? (
                         <p className="ruled-lines ruled-lines-marked font-scripture text-xl/[3.25rem]">
                             <ResultWords marks={placed.marks} />
                         </p>
+                    ) : (
+                        <WhatYouSaid
+                            said={attempt.said}
+                            notes={attempt.notes}
+                        />
                     )}
-                    <WhatYouSaid said={attempt.said} notes={attempt.notes} />
                     <MarkKey notes={attempt.notes} hinted={attempt.hinted} />
-                    <Notes notes={attempt.notes} />
+                    <Notes
+                        text={attempt.text}
+                        notes={attempt.notes}
+                        hinted={attempt.hinted}
+                    />
                     <p className="text-sm text-muted-foreground">
                         {attempt.threshold}% to pass
                     </p>

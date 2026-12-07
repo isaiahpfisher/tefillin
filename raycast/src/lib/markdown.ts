@@ -4,7 +4,7 @@
 // on color, and every note is listed.
 
 import { daysBetween, practiceToday, spanOfDays } from "../../../resources/js/lib/dates";
-import { type Mark, type Note, ordered, tally, toMarks, whatWasSaid } from "../../../resources/js/lib/marks";
+import { type Mark, type Note, tally, toList, toMarks, whatWasSaid } from "../../../resources/js/lib/marks";
 import type { Grade, Results, UnitResult } from "./types";
 
 const LONGEST_ADDITION = 40;
@@ -48,21 +48,30 @@ function mark(item: Mark): string {
         case "text":
             return md(item.text);
         case "changed":
-            return `**${md(item.text)}** ~~${said}~~`;
+            return item.text === ""
+                ? ` ~~${md(shorten(item.said ?? ""))}~~`
+                : said
+                  ? `~~${said}~~ **${md(item.text)}**`
+                  : `‸**${md(item.text)}**`;
         case "missed":
-            return `**\\[${md(item.text)}\\]**`;
+            return `‸**${md(item.text)}**`;
         case "added":
-            return `${md(item.text)} ‸ ~~${md(shorten(item.said ?? ""))}~~ `;
+            return ` ~~${md(shorten(item.said ?? ""))}~~`;
         case "hinted":
             return `\`${item.text}\``;
         case "allowed":
-            return item.said ? `${md(item.text)} _(said “${said}”)_` : md(item.text);
+            if (!item.said) {
+                return md(item.text);
+            }
+
+            return item.text === "" ? ` ${said}` : `${said} _(“${md(item.text)}”)_`;
     }
 }
 
 /**
- * The text, read as written, with the differences marked on it. A note that
- * can't be placed is still in the notes list, which shows every note.
+ * What was said, marked up: a word said instead is crossed out with the right
+ * one after it in bold, and missed words follow a caret. A note that can't be
+ * placed is in the notes list.
  */
 function markedText(unit: UnitResult): string {
     if (unit.text === null) {
@@ -76,11 +85,11 @@ function markedText(unit: UnitResult): string {
 function markKey(unit: UnitResult): string | null {
     const counts = tally(unit.notes, unit.hinted);
     const keys = [
-        { count: counts.missed, sample: "**\\[word\\]**", label: "missed" },
-        { count: counts.changed, sample: "**word** ~~said~~", label: "changed" },
-        { count: counts.added, sample: "‸ ~~said~~", label: "added" },
+        { count: counts.missed, sample: "‸**word**", label: "missed" },
+        { count: counts.changed, sample: "~~said~~ **word**", label: "changed" },
+        { count: counts.added, sample: "~~said~~", label: "added" },
         { count: counts.hinted, sample: "`word`", label: "hinted" },
-        { count: counts.allowed, sample: "_(said “…”)_", label: "fine as said" },
+        { count: counts.allowed, sample: "said _(“word”)_", label: "fine as said" },
         { count: counts.moved, sample: "", label: "out of order" },
     ].filter(({ count }) => count > 0);
 
@@ -128,9 +137,9 @@ function where(note: Note): string {
         : `${before}**${md(note.reference)}**${after}`;
 }
 
-/** Claude's notes, those that cost points first. */
+/** The notes the marked text can't show, those that cost points first. */
 function notes(unit: UnitResult): string | null {
-    const shown = ordered(unit.notes);
+    const shown = toList(unit.text, unit.notes, unit.hinted);
 
     if (shown.length === 0) {
         return null;
@@ -216,13 +225,17 @@ function unitSection(unit: UnitResult, several: boolean): string {
         lines.push(key);
     }
 
-    lines.push(`**What you said**\n\n${heard(unit)}`);
+    // The marked text is what was said, so the transcript is only needed
+    // without it.
+    if (unit.text === null) {
+        lines.push(`**What you said**\n\n${heard(unit)}`);
+    }
 
     const list = notes(unit);
 
     if (list) {
         lines.push(`**Notes**\n\n${list}`);
-    } else if (!unit.skipped && passed) {
+    } else if (unit.notes.length === 0 && !unit.skipped && passed) {
         const hints = unit.hinted.length;
         lines.push(
             hints === 0

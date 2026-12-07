@@ -62,7 +62,6 @@
     --color-hint: var(--hint);
     --color-hint-foreground: var(--hint-foreground);
     --color-word-wrong: var(--word-wrong);
-    --color-word-missed: var(--word-missed);
     --color-grade-again: var(--grade-again);
     --color-grade-hard: var(--grade-hard);
     --color-grade-good: var(--grade-good);
@@ -102,7 +101,6 @@
     --hint: oklch(0.91 0.14 102);
     --hint-foreground: oklch(0.28 0.05 262);
     --word-wrong: oklch(0.52 0.2 27);
-    --word-missed: oklch(0.94 0.035 25);
     --grade-again: oklch(0.52 0.2 27);
     --grade-hard: oklch(0.52 0.12 65);
     --grade-good: oklch(0.45 0.13 255);
@@ -140,7 +138,6 @@
     --hint: oklch(0.84 0.13 100);
     --hint-foreground: oklch(0.22 0.03 255);
     --word-wrong: oklch(0.75 0.15 25);
-    --word-missed: oklch(0.36 0.06 25);
     --grade-again: oklch(0.75 0.15 25);
     --grade-hard: oklch(0.8 0.12 75);
     --grade-good: oklch(0.78 0.1 245);
@@ -179,16 +176,18 @@
         background-position: 0 -8px;
     }
 
-    /* Taller lines, with room above the text for what was said. */
+    /* Taller lines, with room above for the grader's corrections. */
     .ruled-lines-marked {
         --line: 3.25rem;
         background-position: 0 -12.4px;
     }
 
     /*
-     * The line always reads as the text. Anything crossed out above it is what
-     * was said instead. Both share one grid cell, so a long word said makes
-     * room for itself rather than covering its neighbors.
+     * The line is what was said, in the reader's ink. The grader marks it up
+     * in red pencil: a stroke through what was wrong, and the right words
+     * written above it. The correction is centered over its word without
+     * taking up room on the line, so the line keeps its spacing. Anything
+     * long enough to run into its neighbors is written inline instead.
      */
     .word-noted {
         display: inline-grid;
@@ -199,36 +198,44 @@
         grid-area: 1 / 1;
     }
 
-    .word-said {
-        position: relative;
-        top: -1.02em;
-        font-family: var(--font-pencil);
-        font-size: 0.85em;
-        line-height: inherit;
-        color: var(--word-wrong);
-        white-space: nowrap;
-        transform: rotate(-2deg);
-    }
-
-    .word-said del {
-        text-decoration: line-through 2px;
-    }
-
-    .word-said-quiet {
-        color: var(--muted-foreground);
-    }
-
-    .word-missed {
-        padding: 0.08em 0.2em;
-        border-bottom: 2px dashed var(--word-wrong);
-        background: var(--word-missed);
+    /*
+     * The grader's stroke through what was said. Drawn, not a line-through,
+     * which Literata sets near the top of its lowercase letters.
+     */
+    del.said {
+        text-decoration: none;
+        background: linear-gradient(var(--word-wrong), var(--word-wrong)) 0
+            62% / 100% 2px no-repeat;
         box-decoration-break: clone;
         -webkit-box-decoration-break: clone;
     }
 
-    .word-changed {
-        text-decoration: underline 2px var(--word-wrong);
-        text-underline-offset: 0.2em;
+    /* The right words, in red pencil: above the line, or inline when long. */
+    .correction,
+    .correction-above {
+        font-family: var(--font-pencil);
+        color: var(--word-wrong);
+    }
+
+    .correction-above {
+        position: relative;
+        top: -1.02em;
+        display: flex;
+        justify-content: center;
+        width: 0;
+        font-size: 0.85em;
+        line-height: inherit;
+        white-space: nowrap;
+        transform: rotate(-2deg);
+    }
+
+    .correction {
+        font-size: 0.95em;
+    }
+
+    /* The text's words over a difference that didn't count. */
+    .correction-quiet {
+        color: var(--muted-foreground);
     }
 
     .word-reworded {
@@ -242,10 +249,10 @@
         text-underline-offset: 0.2em;
     }
 
-    /* While reciting: a word that doesn't match, without saying what would. */
+    /* In what was said: a word that cost points. The word stays in ink. */
     .word-unmatched {
-        color: var(--word-wrong);
-        text-decoration: underline wavy 1.5px;
+        text-decoration: underline wavy 1.5px var(--word-wrong);
+        text-decoration-skip-ink: none;
         text-underline-offset: 0.2em;
     }
 }

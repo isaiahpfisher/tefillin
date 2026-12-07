@@ -137,7 +137,7 @@ test('losing the microphone grades nothing until the user chooses', async ({
     ).toBeVisible();
 });
 
-test('results show the text, what was said instead, and what to work on', async ({
+test('results show what was said, marked up with the text', async ({
     page,
 }) => {
     await say(page, 'Rejoice in the Lord always and again I Rejoice');
@@ -150,11 +150,14 @@ test('results show the text, what was said instead, and what to work on', async 
 
     const card = page.locator('article');
 
-    // Only the word is marked; its punctuation stays plain.
-    await expect(card.locator('.word-changed')).toHaveText('alway');
-    await expect(card.locator('.word-said del')).toHaveText('always');
-    await expect(card.locator('.word-missed')).toContainText('say');
-    await expect(card.getByRole('heading', { name: 'Notes' })).toBeVisible();
+    // What was said is struck through, with the text written above it.
+    await expect(card.locator('del.said')).toHaveText('(you said always)');
+    await expect(card.locator('.correction-above').first()).toHaveText(
+        '(should be alway)',
+    );
+    await expect(card.locator('.correction-above').last()).toContainText('say');
+    // Word for word's notes only repeat the marks, so none are listed.
+    await expect(card.getByRole('heading', { name: 'Notes' })).toHaveCount(0);
 });
 
 test('leaving during a recitation asks first', async ({ page }) => {
@@ -229,14 +232,18 @@ test.describe('a set of questions', () => {
         await expect(page.getByRole('tab')).toHaveCount(3);
         await expect(page.locator('article:visible')).toHaveCount(1);
 
-        // Everything said is shown, even when it's all correct.
-        const said = page.getByRole('region', { name: 'What you said' });
+        // The card is what was said: all correct, so nothing is marked, and
+        // the transcript isn't repeated below it.
+        const card = page.locator('article:visible');
 
-        await expect(said).toHaveCount(1);
-        await expect(said).toContainText(cards[0].join(' '));
+        await expect(card.locator('.ruled-lines')).toHaveText(answers[0]);
+        await expect(card.locator('del.said')).toHaveCount(0);
+        await expect(
+            page.getByRole('region', { name: 'What you said' }),
+        ).toHaveCount(0);
 
         await page.getByRole('tab', { name: /^Card 2/ }).click();
-        await expect(said).toContainText(cards[1].join(' '));
+        await expect(card.locator('.ruled-lines')).toHaveText(answers[1]);
     });
 
     test('goes to the next card by itself after an answer', async ({

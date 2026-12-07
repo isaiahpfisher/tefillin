@@ -6,37 +6,55 @@ import {
 } from '@/components/index-card';
 import type { Mark } from '@/lib/marks';
 
-const LONGEST_ADDITION = 4;
+/** Corrections longer than this follow inline, so they can wrap. */
+const LONGEST_ABOVE = 3;
 
-// After reciting: the full text, marked up (§6.5). The text always reads as
-// written; what was said instead sits above it.
+// After reciting: what was said, marked up in red pencil where it differs
+// from the text (§6.5). Where it matched, the text's own words are shown.
 export function ResultWords({ marks }: { marks: Mark[] }) {
     return (
         <>
             {marks.map((mark, index) => (
-                <ResultWord key={index} mark={mark} />
+                <ResultWord key={index} mark={mark} first={index === 0} />
             ))}
         </>
     );
 }
 
-function ResultWord({ mark }: { mark: Mark }) {
+function ResultWord({ mark, first }: { mark: Mark; first: boolean }) {
     const { kind, text, said } = mark;
+    // An addition comes straight after a word, and the text after it brings
+    // its own space or punctuation. One at the very start needs a space after.
+    const before = first ? '' : ' ';
+    const after = first ? ' ' : '';
 
     switch (kind) {
         case 'missed':
-            return <WordMissed>{text}</WordMissed>;
+            return <WordMissed inline={long(text)}>{text}</WordMissed>;
         case 'changed':
-            return text === '' ? (
-                <WordAdded>{shorten(said ?? '')}</WordAdded>
+            if (text === '') {
+                return (
+                    <>
+                        {before}
+                        <WordAdded>{said}</WordAdded>
+                        {after}
+                    </>
+                );
+            }
+
+            return said ? (
+                <WordChanged said={said} inline={long(text) || long(said)}>
+                    {text}
+                </WordChanged>
             ) : (
-                <WordChanged said={shorten(said ?? '')}>{text}</WordChanged>
+                <WordMissed inline={long(text)}>{text}</WordMissed>
             );
         case 'added':
             return (
                 <>
-                    {' '}
-                    <WordAdded>{shorten(said ?? '')}</WordAdded>{' '}
+                    {before}
+                    <WordAdded>{said}</WordAdded>
+                    {after}
                 </>
             );
         case 'hinted':
@@ -50,17 +68,16 @@ function ResultWord({ mark }: { mark: Mark }) {
         case 'allowed':
             return text === '' ? (
                 <>
-                    {' '}
-                    <WordAdded counts={false}>
-                        {shorten(said ?? '')}
-                    </WordAdded>{' '}
+                    {before}
+                    <WordAdded counts={false}>{said}</WordAdded>
+                    {after}
                 </>
             ) : (
                 <WordAllowed
-                    said={said ? shorten(said) : null}
+                    said={said && !long(said) && !long(text) ? said : null}
                     reworded={false}
                 >
-                    {text}
+                    {said && (long(said) || long(text)) ? said : text}
                 </WordAllowed>
             );
         default:
@@ -68,13 +85,6 @@ function ResultWord({ mark }: { mark: Mark }) {
     }
 }
 
-// What was said stays on one line above the text, so a long stretch would run
-// off the card. The notes have all of it.
-function shorten(said: string) {
-    const words = said.split(' ');
-    const shown = LONGEST_ADDITION - 1;
-
-    return words.length > LONGEST_ADDITION
-        ? `${words.slice(0, shown).join(' ')}… +${words.length - shown}`
-        : said;
+function long(words: string | null) {
+    return (words ?? '').trim().split(/\s+/).length > LONGEST_ABOVE;
 }
