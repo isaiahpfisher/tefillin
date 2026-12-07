@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $transcript What was said for this verse or card.
  * @property string|null $target_text
  * @property string|null $summary The grader's margin note.
+ * @property string|null $heresy The heresy Claude heard in it, if any, in Meaning mode.
  * @property list<array{kind: string, reference: string, context: string, said: string, counts: bool, note: string}>|null $notes
  * @property list<string>|null $hinted Words revealed by hints, in order.
  * @property string $practiced_on
@@ -35,7 +36,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'translation_id', 'threshold', 'accuracy', 'grade', 'transcript', 'target_text', 'summary', 'notes', 'hinted', 'practiced_on', 'counted', 'interval_before', 'interval_after'])]
+#[Fillable(['user_id', 'translation_id', 'threshold', 'accuracy', 'grade', 'transcript', 'target_text', 'summary', 'heresy', 'notes', 'hinted', 'practiced_on', 'counted', 'interval_before', 'interval_after'])]
 class Attempt extends Model
 {
     /**

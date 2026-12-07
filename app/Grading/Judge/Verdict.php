@@ -12,12 +12,14 @@ final readonly class Verdict
      * @param  string  $said  The part of the transcript that belongs to this item.
      * @param  string  $summary  A short margin note for the user.
      * @param  list<Note>  $notes  Every difference, in the order of the text.
+     * @param  string|null  $heresy  The heresy what was said teaches, named with a few words on why, or null.
      */
     public function __construct(
         public int $score,
         public string $said,
         public string $summary,
         public array $notes = [],
+        public ?string $heresy = null,
     ) {}
 
     /**
@@ -32,6 +34,7 @@ final readonly class Verdict
             trim((string) ($data['said'] ?? '')),
             trim((string) ($data['summary'] ?? '')),
             array_values(array_map(fn ($note) => Note::fromArray((array) $note), array_filter($notes, is_array(...)))),
+            trim((string) ($data['heresy'] ?? '')) ?: null,
         );
     }
 

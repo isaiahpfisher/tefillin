@@ -311,3 +311,25 @@ export function MarginNote({
         </p>
     );
 }
+
+// Claude's flag when what was said teaches a heresy, such as "Arianism: the
+// Word made a lesser god." Written in red pencil and boxed, like a teacher
+// circling something in the margin. It doesn't change the grade.
+export function HeresyNote({
+    children,
+    className,
+}: {
+    children: ReactNode;
+    className?: string;
+}) {
+    return (
+        <p
+            className={cn(
+                'inline-block rotate-1 rounded-sm border-2 border-word-wrong px-3 py-1 font-pencil text-lg leading-snug text-word-wrong',
+                className,
+            )}
+        >
+            <span className="font-bold uppercase">Heresy!</span> {children}
+        </p>
+    );
+}

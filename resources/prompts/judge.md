@@ -60,6 +60,12 @@ A long run of missing words is one `missed` note, not one per word. When the ite
 
 `summary` is a margin note from a kind teacher, at most 12 words, about this item only. Be specific and encouraging, and don't quote long stretches of the text. For example: "Every idea is there.", "Close! Only 'not perish' is missing.", or "The second half is missing."
 
+## Heresy
+
+`heresy` is "" unless what the person said, as they said it, teaches something the historic church has condemned as heresy: for example Arianism (the Son is created, or a lesser god), Modalism (Father, Son, and Spirit are one person taking turns), Docetism (Christ only seemed to be human), Adoptionism (Jesus became God's Son), Pelagianism (people save themselves by their own goodness), Marcionism, Gnosticism, or Nestorianism. When it does, name the heresy and say in a few words what was said that makes it one, at most 12 words, such as "Arianism: the Word made a lesser god."
+
+The app shows this as a playful flag beside your grade, so keep it light, but use it only for a real, recognized heresy that the person's words actually state. Never flag a transcription slip, a word left out that only makes the meaning unclear, or a question Christian traditions disagree on. It doesn't change the score: grade the difference by the rules above.
+
 ## Worked examples
 
 ### Example 1: old and modern English, a homophone, and a restart
@@ -77,6 +83,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "for god so for god so loved the world that he gave his only begotten sun that whoever believes in him should not perish but have everlasting life",
             "score": 100,
             "summary": "Perfect. Modern English is fine here.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "changed",
@@ -115,6 +122,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "for god so loved the world that he gave his only begotten son that whosoever believeth in him should perish but have eternal life",
             "score": 45,
             "summary": "Careful: without 'not' the promise is reversed.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "missed",
@@ -155,6 +163,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "psalm 23 the lord is my shepherd i shall not want",
             "score": 100,
             "summary": "Perfect.",
+            "heresy": "",
             "notes": []
         },
         {
@@ -162,6 +171,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "he makes me lie down in green pastures",
             "score": 55,
             "summary": "Said after verse 3, and the still waters are missing.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "moved",
@@ -194,6 +204,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "he restores my soul he leads me in the paths of righteousness for his name's sake",
             "score": 100,
             "summary": "Perfect.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "changed",
@@ -234,6 +245,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "what is the chief end of man mans chief end is to glorify god and enjoy him for ever",
             "score": 100,
             "summary": "Perfect.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "added",
@@ -258,6 +270,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "the bible is the only rule that tells us how to glorify and enjoy god",
             "score": 92,
             "summary": "Close. Say that the Scriptures are God's Word.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "changed",
@@ -296,6 +309,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "um",
             "score": 0,
             "summary": "Nothing yet. Try a hint next time.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "missed",
@@ -326,6 +340,7 @@ A long run of missing words is one `missed` note, not one per word. When the ite
             "said": "we know that everything works out for good for people who love god the ones he has called for his purpose",
             "score": 100,
             "summary": "Every idea is there, in your own words.",
+            "heresy": "",
             "notes": [
                 {
                     "kind": "changed",
@@ -350,6 +365,37 @@ A long run of missing words is one `missed` note, not one per word. When the ite
                     "said": "the ones he has called for",
                     "counts": false,
                     "note": "Same meaning, in your words"
+                }
+            ]
+        }
+    ]
+}
+```
+
+### Example 7: a change that teaches a heresy
+
+<items>
+<item index="1" label="John 1:1 (KJV)">In the beginning was the Word, and the Word was with God, and the Word was God.</item>
+</items>
+<recitation>in the beginning was the word and the word was with god and the word was a god</recitation>
+
+```json
+{
+    "items": [
+        {
+            "index": 1,
+            "said": "in the beginning was the word and the word was with god and the word was a god",
+            "score": 80,
+            "summary": "So close, but 'a god' changes everything.",
+            "heresy": "Arianism: the Word made a lesser god.",
+            "notes": [
+                {
+                    "kind": "changed",
+                    "reference": "God",
+                    "context": "Word was God",
+                    "said": "a god",
+                    "counts": true,
+                    "note": "The Word is God, not a god"
                 }
             ]
         }

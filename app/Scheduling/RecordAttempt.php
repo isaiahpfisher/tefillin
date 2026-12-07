@@ -41,6 +41,7 @@ class RecordAttempt
                 // that's kept of ESV text (§4.3).
                 'target_text' => $unit->translation?->isEsv() === true ? null : $targetText,
                 'summary' => $verdict->summary,
+                'heresy' => $verdict->heresy,
                 'notes' => array_map(fn (Note $note) => $note->toArray(), $verdict->notes),
                 'hinted' => $hinted,
                 'practiced_on' => PracticeDay::containing($at ?? now(), $unit->user->timezone)->date,

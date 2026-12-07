@@ -217,6 +217,10 @@ function unitSection(unit: UnitResult, several: boolean): string {
         lines.push(`_${passed ? "✓" : "✗"} ${md(unit.summary)}_`);
     }
 
+    if (unit.heresy) {
+        lines.push(`**HERESY!** ${md(unit.heresy)}`);
+    }
+
     lines.push(markedText(unit));
 
     const key = markKey(unit);

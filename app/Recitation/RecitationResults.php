@@ -88,6 +88,7 @@ class RecitationResults
             'grade' => $attempt->grade->value,
             'threshold' => $attempt->threshold,
             'summary' => $attempt->summary,
+            'heresy' => $attempt->heresy,
             'notes' => $attempt->notes ?? [],
             'hinted' => $attempt->hinted ?? [],
             'practiced_on' => $attempt->practiced_on,

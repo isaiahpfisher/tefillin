@@ -5,6 +5,7 @@ import type { Grade } from '@/components/grade-badge';
 import { IndexCard } from '@/components/index-card';
 import { ResultWords } from '@/components/recitation-words';
 import {
+    HeresyNote,
     MarginNote,
     MarkKey,
     Notes,
@@ -35,6 +36,8 @@ export type UnitResult = {
     grade: Grade;
     threshold: number;
     summary: string | null;
+    /** The heresy Claude heard, when graded for meaning. */
+    heresy: string | null;
     notes: Note[];
     hinted: string[];
     practiced_on: string;
@@ -149,6 +152,11 @@ export default function Results({
                                     >
                                         {single.summary}
                                     </MarginNote>
+                                )}
+                                {single?.heresy && (
+                                    <HeresyNote className="mt-3">
+                                        {single.heresy}
+                                    </HeresyNote>
                                 )}
                             </div>
                             <ScoreStamp score={rounded} passed={passed} />
@@ -505,6 +513,7 @@ function UnitSchedule({ unit }: { unit: Result }) {
                     {unit.summary}
                 </MarginNote>
             )}
+            {unit.heresy && <HeresyNote>{unit.heresy}</HeresyNote>}
         </>
     );
 }

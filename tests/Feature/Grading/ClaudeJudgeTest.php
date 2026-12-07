@@ -104,6 +104,18 @@ test('it reads a verdict for each item, in order', function () use ($verse) {
         ->and($verdicts[1]->score)->toBe(0);
 });
 
+test('it reads a heresy, and treats an empty one as none', function () use ($verse) {
+    $judge = claudeJudge([claudeReply(['items' => [
+        ['index' => 1, 'said' => 'the word was a god', 'score' => 80, 'summary' => 'Close.', 'heresy' => ' Arianism: the Word made a lesser god. ', 'notes' => []],
+        ['index' => 2, 'said' => 'for god so loved the world', 'score' => 100, 'summary' => 'Perfect.', 'heresy' => '', 'notes' => []],
+    ]])]);
+
+    $verdicts = $judge->judge([$verse, $verse], 'the word was a god for god so loved the world');
+
+    expect($verdicts[0]->heresy)->toBe('Arianism: the Word made a lesser god.')
+        ->and($verdicts[1]->heresy)->toBeNull();
+});
+
 test('a missing item, unreadable output, a cut-off reply or an API error fails rather than grading', function (Response $response) use ($verse) {
     claudeJudge([$response])->judge([$verse, $verse], 'for god');
 })->with([

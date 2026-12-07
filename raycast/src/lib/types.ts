@@ -86,6 +86,7 @@ export type UnitResult = {
     grade: Grade;
     threshold: number;
     summary: string | null;
+    heresy?: string | null;
     notes: Note[];
     hinted: string[];
     practiced_on: string;

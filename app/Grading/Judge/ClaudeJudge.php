@@ -27,6 +27,7 @@ class ClaudeJudge implements RecitationJudge
                         'said' => ['type' => 'string'],
                         'score' => ['type' => 'integer'],
                         'summary' => ['type' => 'string'],
+                        'heresy' => ['type' => 'string'],
                         'notes' => [
                             'type' => 'array',
                             'items' => [
@@ -44,7 +45,7 @@ class ClaudeJudge implements RecitationJudge
                             ],
                         ],
                     ],
-                    'required' => ['index', 'said', 'score', 'summary', 'notes'],
+                    'required' => ['index', 'said', 'score', 'summary', 'heresy', 'notes'],
                     'additionalProperties' => false,
                 ],
             ],

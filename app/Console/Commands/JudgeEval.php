@@ -61,6 +61,10 @@ class JudgeEval extends Command
                     $this->line('  #'.($number + 1)." {$verdict->score}: {$verdict->summary}");
                     $this->line("    said: {$verdict->said}");
 
+                    if ($verdict->heresy !== null) {
+                        $this->line("    heresy: {$verdict->heresy}");
+                    }
+
                     foreach ($verdict->notes as $note) {
                         $this->line(sprintf('    - %s%s "%s" [%s] → "%s": %s', $note->counts ? '' : '(free) ', $note->kind->value, $note->reference, $note->context, $note->said, $note->note));
                     }

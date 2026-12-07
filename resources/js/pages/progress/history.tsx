@@ -7,6 +7,7 @@ import { ProgressGaps } from '@/components/progress-gaps';
 import type { Gap } from '@/components/progress-gaps';
 import { ResultWords } from '@/components/recitation-words';
 import {
+    HeresyNote,
     MarginNote,
     MarkKey,
     Notes,
@@ -260,6 +261,11 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
                         <MarginNote passed={passed} className="text-lg">
                             {attempt.summary}
                         </MarginNote>
+                    )}
+                    {attempt.heresy && (
+                        <div>
+                            <HeresyNote>{attempt.heresy}</HeresyNote>
+                        </div>
                     )}
                     {placed ? (
                         <p className="ruled-lines ruled-lines-marked font-scripture text-xl/[3.25rem]">
